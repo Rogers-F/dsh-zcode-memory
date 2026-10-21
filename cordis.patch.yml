@@ -1,0 +1,8 @@
+- insert:
+    - id: zcode-memory
+      name: '@local/dsh-zcode-memory'
+      config:
+        enabled: false
+        use: true
+        extractionEnabled: true
+        customAgents: {}
