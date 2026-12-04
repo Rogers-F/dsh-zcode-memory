@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * Derived from ZCode apps/zcode-cli/packages/core/src/memory/extraction.ts.
  * Modifications: JS ESM, normalized messages, eager isolated snapshots and observable errors.
- * Source behavior retained: whitespace three-word gate; attempted Write/Edit skips regardless of status.
+ * Source three-word gate; hosts may additionally mark tokenized user prose. Attempted Write/Edit skips regardless of status.
  */
 import { resolveContainedMemoryFilePath } from '../storage.js';
 import { captureMemorySnapshot } from './common.js';
@@ -52,7 +52,7 @@ export function evaluateMemoryExtraction(snapshot, cursor) {
   }
   const eligible = (after ?? messages).some(message => {
     const meta = info(message);
-    return meta.role === 'user' && meta.synthetic !== true && meta.visibility !== 'model-only' && parts(message).some(part => part.type === 'text' && part.ignored !== true && part.synthetic !== true && part.text.split(/\s+/u).filter(Boolean).length >= 3);
+    return meta.role === 'user' && meta.synthetic !== true && meta.visibility !== 'model-only' && parts(message).some(part => part.type === 'text' && part.ignored !== true && part.synthetic !== true && (part.hasSegmentedProse === true || part.text.split(/\s+/u).filter(Boolean).length >= 3));
   });
   return eligible ? { decision: 'run', messageCount } : { decision: 'skip', messageCount, reason: 'no-user-prose' };
 }

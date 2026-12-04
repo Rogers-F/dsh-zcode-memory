@@ -43,7 +43,7 @@ export async function apply(ctx,config){
   }});
   function closeState(state){
     if(!state||state.closed)return;
-    state.closed=true;state.lifecycle?.abort();state.engine?.shutdown();
+    state.closed=true;state.lifecycle?.abort();state.refresh=null;state.engine?.shutdown();
     for(const stop of state.disposers.splice(0))stop();
     // Retain an old generation only while cancelled work is settling, not for the profile's whole lifetime.
     void Promise.resolve(state.engine?.drain()).catch(report).finally(()=>{
@@ -60,25 +60,66 @@ export async function apply(ctx,config){
       agent.session.append('user/message',createUserMessage({content:[],source:{kind:'zcode-memory-index-cleared'}}),{surfaceOp:{op:'replace',startSeq:event.seq,endSeq:event.seq},sourceEventSeqs:[event.seq]});
     }
   }
+  function indexMessage(state,index){
+    return createUserMessage({source:{kind:'zcode-memory-index'},content:[{type:'text',text:buildProjectMemoryIndexAttachment({memoryRoot:state.storage.rootDir,content:index.content})}]});
+  }
+  function stageRefresh(state){
+    // session/event is synchronous and forbids reentrant Session.append. Stage
+    // only a read; late results cannot inject anything by themselves.
+    state.refresh=state.storage.readIndex({signal:state.lifecycle.signal}).catch(error=>({indexError:error}));
+  }
+  async function admitRefresh(state,signal){
+    while(state.refresh){
+      const pending=state.refresh;
+      const candidate=await pending;
+      signal.throwIfAborted();
+      if(disposed||state.closed||getState(state.agent)!==state)return;
+      if(pending!==state.refresh)continue; // A newer completed summary owns the boundary.
+      if(candidate.indexError)report(candidate.indexError);
+      const index=candidate.indexError?state.index:candidate;
+      const session=state.agent.session;
+      const retained=state.indexSeq!==null&&session.surface.nodes.includes(state.indexSeq);
+      // A summary may have removed the old attachment. Re-announce even the
+      // last good value in that case; never pretend a failed read was a deletion.
+      if((retained&&index.content!==state.index.content)||(!retained&&index.content)){
+        const message=index.content?indexMessage(state,index):createUserMessage({source:{kind:'zcode-memory-index-cleared'},content:[]});
+        const options=retained?{surfaceOp:{op:'replace',startSeq:state.indexSeq,endSeq:state.indexSeq},sourceEventSeqs:[state.indexSeq]}:{surfaceOp:'append'};
+        const event=session.append('user/message',message,options);
+        state.indexSeq=index.content?event.seq:null;
+      }else if(!retained)state.indexSeq=null;
+      state.pendingIndex=null;
+      state.index=index;
+      // Other facts were not restored from the compacted history. Require a
+      // fresh Read for them; seed only the exact index observation announced.
+      state.readState.clear();
+      for(const [key,entry] of index.readState)state.readState.set(key,structuredClone(entry));
+      state.refresh=null;
+    }
+  }
   async function materialize({agent,source,signal}){
     if(disposed)return;
     const existing=states.get(agent.session.id);
     if(existing?.agent===agent&&!existing.closed)return;
     if(existing)closeState(existing);
     const header=agent.session.header;
+    // rc.5 stores delegated origin and direct creator in the immutable header.
+    // Legacy ordinary forks can have parentSession but are *not* subagents.
     const parent=header.parentSession?states.get(header.parentSession):undefined;
-    const customScope=config.customAgents?.[header.agentPreset??agent.id];
-    const isChild=header.origin==='subagent'||ctx.agents.list().some(other=>other!==agent&&ctx.agents.isOwnedBy(agent.id,other));
-    const wanted=source!=='resume'&&parent?parent.enabled:isEnabled();
+    const agentKey=Object.hasOwn(config.customAgents??{},agent.id)?agent.id:header.agentPreset;
+    const customScope=agentKey&&Object.hasOwn(config.customAgents??{},agentKey)?config.customAgents[agentKey]:undefined;
+    const isChild=header.origin==='subagent';
+    // Inherit the feature switch, not the parent's role eligibility. An ordinary
+    // child gets no root library but may itself create a custom-memory child.
+    const wanted=source!=='resume'&&parent&&!parent.closed?parent.featureEnabled:isEnabled();
     const workspaceRoot=header.cwd;
     const enabled=wanted&&config.use!==false&&Boolean(workspaceRoot)&&localHost()&&(!isChild||Boolean(customScope));
     const lifecycle=new AbortController();
     const initSignal=signal?AbortSignal.any([signal,lifecycle.signal]):lifecycle.signal;
-    const state={agent,enabled,closed:false,lifecycle,workspaceRoot,customScope,isChild,readState:new Map(),disposers:[],pendingIndex:null,extractionEnabled:config.extractionEnabled!==false};
+    const state={agent,enabled,featureEnabled:wanted,closed:false,lifecycle,workspaceRoot,customScope,isChild,readState:new Map(),disposers:[],pendingIndex:null,indexSeq:null,refresh:null,extractionEnabled:config.extractionEnabled!==false};
     states.set(agent.session.id,state);allStates.add(state);
     clearPriorIndex(agent);
     if(!enabled)return;
-    const rootDir=customScope?await canonicalizeWatchPath(resolvePersistentAgentMemoryRoot({agentName:header.agentPreset??agent.id,scope:customScope,storageRoot,workspaceRoot})):undefined;
+    const rootDir=customScope?await canonicalizeWatchPath(resolvePersistentAgentMemoryRoot({agentName:agentKey,scope:customScope,storageRoot,workspaceRoot})):undefined;
     if(state.closed||disposed)return;
     signal?.throwIfAborted();
     const storage=createMemoryStorage({storageRoot,workspacePath:workspaceRoot,sessionId:agent.session.id,...(rootDir?{rootDir}:{})});
@@ -91,14 +132,12 @@ export async function apply(ctx,config){
     if(state.closed||disposed)return;
     signal?.throwIfAborted();
     if(index.indexError)report(index.indexError);
-    state.readState=index.readState;
+    state.index=index;
+    state.readState=storage.createReadState(index.readState);
     const tools=ctx.tools.schemas(agent);
     const prompt=customScope?buildPersistentAgentMemoryPrompt({indexContent:index.raw,rootDir:storage.rootDir,scope:customScope}):buildMemoryContent(storage.rootDir,'default-index');
     state.disposers.push(agent.ctx.systemPrompt.section({name:'dsh-zcode-memory:rules',order:420,interpolate:false,text:adaptPromptTools(prompt,tools)}));
-    if(!customScope&&index.content)state.pendingIndex=createUserMessage({
-      source:{kind:'zcode-memory-index'},
-      content:[{type:'text',text:buildProjectMemoryIndexAttachment({memoryRoot:storage.rootDir,content:index.content})}],
-    });
+    if(!customScope&&index.content)state.pendingIndex=indexMessage(state,index);
     state.engine=createMemoryEngine({storage,readState:state.readState,onError(error){
       report(error);
       if(!state.closed)try{recordMemoryEvent(agent.session,'failure',{message:error?.message??String(error),code:error?.code??null});}catch{}
@@ -111,23 +150,36 @@ export async function apply(ctx,config){
     initializing.add(pending);return pending;
   });
   // Installing a plugin does not turn it on retroactively in already-running sessions.
-  for(const agent of ctx.agents.list())states.set(agent.session.id,{agent,enabled:false,closed:false,disposers:[]});
+  for(const agent of ctx.agents.list())states.set(agent.session.id,{agent,enabled:false,featureEnabled:false,closed:false,disposers:[]});
   ctx.on('agent/pre-step',async({agent,signal},next)=>{
     const decision=await next();
     const state=getState(agent);
     if(!state?.enabled||state.closed||decision.kind==='reject')return decision;
     signal.throwIfAborted();
+    if(state.refresh){
+      await admitRefresh(state,signal);
+      if(state.closed||disposed)return decision;
+      signal.throwIfAborted();
+    }
     const additions=[];
     if(state.pendingIndex&&decision.messages.length&&!decision.messages.some(message=>message.id===state.pendingIndex.id))additions.push(state.pendingIndex);
     const update=state.engine.consumeMemoryUpdate();
     if(update)additions.push(createUserMessage({source:{kind:'zcode-memory-update'},content:[{type:'text',text:typeof update==='string'?update:update.content??update.text??JSON.stringify(update)}]}));
     return additions.length?{...decision,messages:[...decision.messages,...additions]}:decision;
-  });
+  },{prepend:true});
+  // rc.5 overflow recovery retries the same step, without another pre-step.
+  ctx.on('agent/request-error',async({agent,signal},next)=>{
+    const decision=await next();
+    const state=getState(agent);
+    if(decision?.kind==='retry'&&state?.refresh&&!state.closed)await admitRefresh(state,signal);
+    return decision;
+  },{prepend:true});
   ctx.on('session/event',(session,event)=>{
     const state=states.get(session.id);
     if(!state?.enabled||state.closed||!state.engine||state.agent.session!==session)return;
-    if(event.type==='user/message'&&state.pendingIndex?.id===event.data.id)state.pendingIndex=null;
+    if(event.type==='user/message'&&state.pendingIndex?.id===event.data.id){state.indexSeq=event.seq;state.pendingIndex=null;}
     if(event.surfaceOp?.op==='replace'||event.type.startsWith('compaction/'))state.engine.resetRecall();
+    if(event.type==='compaction/end'&&event.data.error===undefined&&!state.customScope&&!state.isChild)stageRefresh(state);
     if(event.type!=='turn/end'||event.data.reason?.kind!=='completed'||state.customScope||state.isChild||!state.extractionEnabled)return;
     const header=session.requestHeader();
     if(!header?.config?.provider||!header.config.model)return;

@@ -177,14 +177,18 @@ test('formatted frozen index keeps raw content but cannot authorize mutation unt
   assert.match(changed.content, /\[B\]/u);
 });
 
-test('explicit Read ranges follow source range-not-partial mutation authority', async t => {
+test('explicit Read ranges permit literal edits but cannot authorize a whole-file overwrite', async t => {
   const { store } = await fixture(t);
   await store.write('Title.md', 'one\ntwo\nthree');
   const state = store.createReadState();
   const read = await store.read('Title.md', { readState: state, offset: 2, limit: 1 });
   assert.equal(read.content, 'two'); assert.equal(read.isRangeView, true); assert.equal(read.isPartialView, false);
   assert.equal((await store.edit('Title.md', 'three', 'THREE', { readState: state })).content, 'one\ntwo\nTHREE');
+  await assert.rejects(store.write('Title.md', 'overwrite after range edit', { readState: state }), code('READ_REQUIRED'));
   await store.read('Title.md', { readState: state, offset: 1, limit: 1 });
+  await assert.rejects(store.write('Title.md', 'only the first line', { readState: state }), code('READ_REQUIRED'));
+  assert.equal((await store.read('Title.md')).content, 'one\ntwo\nTHREE');
+  await store.read('Title.md', { readState: state });
   assert.equal((await store.write('Title.md', 'new full content', { readState: state })).content, 'new full content');
   await assert.rejects(store.read('title.md'), code('INVALID_PATH'));
 });

@@ -70,6 +70,16 @@ export function createDshMemoryModel({ctx,session,config,toolHistory=session.too
   };
 }
 
+// Preserve the original text in the model request. For Han prose, ICU supplies
+// word boundaries where a whitespace-only gate would discard the entire turn.
+const hanWordSegmenter = new Intl.Segmenter('zh', { granularity: 'word' });
+export function hasSegmentedProse(text) {
+  if (!/\p{Script=Han}/u.test(text)) return false;
+  let words = 0;
+  for (const part of hanWordSegmenter.segment(text)) if (part.isWordLike && ++words >= 3) return true;
+  return false;
+}
+
 export function sourceMessages(messages, tools) {
   const aliases = new Map(tools.map(t=>[t.name,t.semanticName??t.name]));
   return messages.filter(m=>m.role!=='system'&&m.role!=='developer').map(message=>({
@@ -79,7 +89,7 @@ export function sourceMessages(messages, tools) {
     // 上游 v4.0.0 按 semantics.kind/uiVisibility 识别隐藏提醒记录；DSH 用 source.kind 表达同一件事。
     ...(typeof message.source?.kind==='string'?{sourceKind:message.source.kind}:{}),
     parts: textBlocks(message.content).flatMap(block=> {
-      if(block.type==='text') return [{type:'text',text:block.text}];
+      if(block.type==='text') return [{type:'text',text:block.text,...(message.role==='user' && message.source?.kind==='user' && hasSegmentedProse(block.text)?{hasSegmentedProse:true}:{})}];
       if(block.type==='tool-call') {
         let input;try{input=typeof block.arguments==='string'?JSON.parse(block.arguments):block.arguments;}catch{input={};}
         return [{type:'tool',tool:aliases.get(block.name)??block.name,state:{input}}];

@@ -1,5 +1,6 @@
 // Apache-2.0. DSH-specific scoped file tool Adapter, preserving existing policy stages.
-import { resolve, isAbsolute } from 'node:path';
+import { resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { memoryFileRelativePath } from '../storage.js';
 
@@ -28,9 +29,38 @@ export function parseMemoryShell(command, {rootDir,workingDirectory}) {
 function errorResult(error) {return {isError:true,error:{message:error.message,info:{code:error.code??'MEMORY_IO_ERROR'}},content:[{type:'text',text:`Error: ${error.message}`}]};}
 function shellValue(text,cwd,args) {return {kind:'foreground',cwd,exitCode:0,signal:null,timedOut:false,aborted:false,timeoutMs:args.timeoutMs??120000,stdout:{text,truncated:false},stderr:{text:'',truncated:false}};}
 
+// DSH excludes a final empty line and displays CRLF as LF. Only a fully delivered
+// explicit range (or the whole file by default) can seed read-before-write.
+function stageObservation(raw, window, args) {
+  const offset = args.offset ?? 1;
+  const lines = raw.content.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  const available = Math.max(0, lines.length - offset + 1);
+  const count = Math.min(args.limit ?? available, available);
+  const faithful = window.offset === offset && window.totalLines === lines.length &&
+    window.lines.length === count && window.lines.every((line, i) =>
+      line.number === offset + i && line.text === lines[offset - 1 + i].replace(/\r$/u, ''));
+  return { ...raw, readAt: new Date(), offset, limit: args.limit,
+    content: faithful ? lines.slice(offset - 1, offset - 1 + count).join('\n') : '',
+    isRangeView: offset > 1 || count < lines.length, isPartialView: !faithful };
+}
+
+const pathKey = p => process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p);
 export function createMemoryToolBridge({ctx,getState,onTool=()=>{}}) {
   const background=new Map();
-  const detach=ctx.on('tools/execute',async(exec,next)=>{
+  const observations=new WeakMap();
+  // The execute waterfall precedes post-execute redaction/denial. Grant authority
+  // only after the final model-visible content has survived those later policies.
+  const detachResult=ctx.on('tools/result',(exec,result)=>{
+    const observed=observations.get(exec.token);
+    if(!observed)return;
+    observations.delete(exec.token);
+    if(result.isError||exec.signal.aborted||observed.state.closed)return;
+    const { record, readState, content, value }=observed;
+    if(!isDeepStrictEqual(content,result.content)||!isDeepStrictEqual(value,result.value))record.isPartialView=true;
+    readState.set(pathKey(record.path),record);
+  });
+  const detachExecute=ctx.on('tools/execute',async(exec,next)=>{
     const bg=background.get(exec.callId);
     const state=getState(exec.agent);
     if(!state?.enabled||state.closed||!state.storage){
@@ -49,6 +79,9 @@ export function createMemoryToolBridge({ctx,getState,onTool=()=>{}}) {
     if(bg&&['write','edit','Write','Edit'].includes(exec.name)&&!target)return errorResult(Object.assign(new Error('Background mutations are restricted to the frozen memory root'),{code:'MEMORY_TOOL_DENIED'}));
     if(!target&&!shell)return next();
     if(!['read','write','edit','pwsh','bash','Read','Write','Edit'].includes(exec.name))return next();
+    // An around-dispatch wrapper replacing a tool body must not resurrect a
+    // hidden/conditional tool. Defer to DSH's own unknown-tool result.
+    if(!ctx.tools.executable(exec.name,exec.agent,exec.toolSet))return next();
     try {
       exec.signal.throwIfAborted();
       if(state.closed)throw new DOMException('Memory session closed','AbortError');
@@ -64,13 +97,11 @@ export function createMemoryToolBridge({ctx,getState,onTool=()=>{}}) {
         if(original.isError)return original;
         const window=original.value;
         if(!window||!Array.isArray(window.lines)||typeof window.path!=='string')return original;
-        const canonicalKey=p=>process.platform==='win32'?resolve(p).toLowerCase():resolve(p);
-        if(canonicalKey(window.path)!==canonicalKey(target))return original;
-        const result=await state.storage.read(target,{...options,offset:window.offset,limit:Math.max(1,window.lines.length)});
-        const fullLines=result.content.split('\n');
-        const faithful=window.lines.every((line,i)=>line.text===fullLines[i]);
-        // A cap-truncated line is not a complete read capability; preserve the original visible result.
-        if(!faithful)for(const record of readState.values())if(record.path===result.path||record.filePath===result.path)record.isPartialView=true;
+        if(pathKey(window.path)!==pathKey(target))return original;
+        const raw=await state.storage.read(target,{signal:exec.signal});
+        const record=stageObservation(raw,window,args);
+        exec.signal.throwIfAborted();
+        observations.set(exec.token,{state,record,readState,content:original.content,value:window});
         return original;
       } else if(target&&(name==='write'||name==='edit')) {
         const result=name==='write'?await state.storage.write(target,args.content,options):await state.storage.edit(target,args.old_string,args.new_string,{...options,replaceAll:args.replace_all??false});
@@ -92,7 +123,7 @@ export function createMemoryToolBridge({ctx,getState,onTool=()=>{}}) {
     }catch(error){return errorResult(error);}
   });
   return {
-    detach,
+    detach(){detachResult();detachExecute();},
     async execute(agent,call,{abortSignal,readState,workingDirectory}){
       abortSignal?.throwIfAborted();
       const state=getState(agent);
@@ -100,7 +131,6 @@ export function createMemoryToolBridge({ctx,getState,onTool=()=>{}}) {
       const cwd=workingDirectory??state.workspaceRoot;
       const input=structuredClone(call.input??{});
       const reject=message=>({success:false,modelContent:`Error: ${message}`,error:{message,code:'MEMORY_TOOL_DENIED'}});
-      const pathKey=p=>process.platform==='win32'?resolve(p).toLowerCase():resolve(p);
       if(input.run_in_background===true)return reject('Background memory cannot detach shell jobs');
       if(input.workdir!==undefined&&(typeof input.workdir!=='string'||pathKey(resolve(cwd,input.workdir))!==pathKey(cwd)))return reject('Background memory cannot change the frozen execution directory');
       if(typeof input.file_path==='string')input.file_path=resolve(cwd,input.file_path);
@@ -109,8 +139,16 @@ export function createMemoryToolBridge({ctx,getState,onTool=()=>{}}) {
       const callId=`memory-${randomUUID()}`;
       background.set(callId,{readState,workingDirectory:cwd});
       try{
-        const result=await ctx.tools.execute({agent,callId,name:call.name,arguments:input,signal:abortSignal});
-        return {success:!result.isError,modelContent:result.content,output:result.value,error:result.error};
+        // Use the selected agent executor and its full approval/guard/result
+        // pipeline. rc.5 accepts raw ToolCallBlock[] and settles results by id.
+        const batch=await ctx.tools.execute({agent,signal:abortSignal,calls:[{
+          type:'tool-call',id:callId,name:call.name,arguments:JSON.stringify(input),
+        }]});
+        abortSignal?.throwIfAborted();
+        const result=batch.results.find(entry=>entry.callId===callId)?.result;
+        if(!result)throw new Error('DSH tool executor did not settle the submitted memory call');
+        return {success:!result.isError,modelContent:result.content,output:result.value,error:result.error,
+          ...(batch.additionalContexts?.length?{hookAdditionalContexts:batch.additionalContexts.map(message=>message.content)}:{})};
       }finally{background.delete(callId);}
     },
   };

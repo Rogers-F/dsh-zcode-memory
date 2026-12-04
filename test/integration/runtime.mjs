@@ -59,10 +59,11 @@ export class ControlledModel extends LlmAdapter {
   }
 }
 
-export async function createHarness({ sandboxMode } = {}) {
+const nativeExecutor = await load('dsh-tool-executor-native');
+export async function createHarness({ sandboxMode, fileToolConfig = {} } = {}) {
   const workspace = await mkdtemp(path.join(process.env.DSH_INTEGRATION_TEMP, 'workspace-'));
   const ctx = new Context();
-  for (const plugin of [SessionStore, SessionProjectionRegistry, AgentRegistry, SystemPrompt, LlmRuntime, ToolRuntime, AgentLoop]) {
+  for (const plugin of [SessionStore, SessionProjectionRegistry, AgentRegistry, SystemPrompt, LlmRuntime, ToolRuntime, nativeExecutor, AgentLoop]) {
     const fiber = ctx.plugin(plugin, {});
     await fiber.await();
   }
@@ -73,7 +74,7 @@ export async function createHarness({ sandboxMode } = {}) {
     await ctx.plugin(SandboxedFileSystem, {}).await();
   } else await ctx.plugin(LocalFileSystem, {}).await();
   await ctx.plugin(WorkingDirectoryService, { defaultDirectory: process.env.DSH_INTEGRATION_TEMP }).await();
-  await ctx.plugin(fileTools, { readImage: false }).await();
+  await ctx.plugin(fileTools, { readImage: false, ...fileToolConfig }).await();
   const model = new ControlledModel();
   ctx.llm.registerAdapter(['memory-integration'], model);
   const handles = [];
@@ -105,7 +106,8 @@ export async function createHarness({ sandboxMode } = {}) {
       // value and hid Cordis's Invalid effect activation failure in shipped packages.
       const fiber = ctx.plugin(plugin, input);
       await fiber.await();
-      const config = fiber.config;
+      // rc.5 exposes the validated holders on effectiveConfig; config is the raw input.
+      const config = fiber.effectiveConfig;
       const controller = plugin.getController(ctx);
       assert.ok(controller, 'Real plugin activation publishes its controller');
       return { controller, config, unload: () => fiber.dispose() };

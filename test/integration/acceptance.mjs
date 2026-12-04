@@ -9,6 +9,8 @@ import './resume-routes.mjs';
 import './shell-safety.mjs';
 import './plugin-activation.mjs';
 import './rpc-carrier.mjs';
+import './memory-roundtrip.mjs';
+import './compact-index.mjs';
 
 const fact = '---\nname: concise\ndescription: Preferred explanation style\nmetadata:\n  type: user\n---\nThe user prefers concise explanations with worked examples.\n';
 const pointer = '- [Explanation preference](concise.md) — concise explanations with examples\n';

@@ -80,3 +80,14 @@ test('v0.2.0 loop denies Edit before Read through the dispatch boundary, keeping
   assert.equal(toolResults[0].isError, true);
   assert.match(toolResults[0].content, /Read it first before editing/u);
 });
+
+test('Read then Edit in one model batch observes the settled read, preserves declaration order, and does not start a later read early',async()=>{
+  const {executeToolBatch}=await import('../src/engine/agent-loop.js');
+  const file=join(memoryRoot,'series.md'),gate=deferred(),started=deferred(),track=[];
+  const input={rootDir:memoryRoot,workingDirectory:workspace,workspaceRoot:workspace,tools,readState:new Map(),
+    async executeTool(call,opts){track.push(call.id);if(call.id==='r1'){started.resolve();await gate.promise;opts.readState.set(file,{path:file});}return {success:true,modelContent:call.id};},
+  };
+  const result=executeToolBatch(input,[{id:'r1',name:'Read',input:{file_path:file}},{id:'e2',name:'Edit',input:{file_path:file}},{id:'r3',name:'Read',input:{file_path:file}}]);
+  await started.promise;assert.deepEqual(track,['r1']);gate.resolve();const replies=await result;
+  assert.deepEqual(track,['r1','e2','r3']);assert.deepEqual(replies.map(r=>[r.toolCallId,r.success]),[['r1',true],['e2',true],['r3',true]]);
+});

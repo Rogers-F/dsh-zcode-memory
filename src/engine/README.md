@@ -46,7 +46,7 @@ engine.shutdown();
 - Each model request gets a request-local media projection. Host-provided `projectMessages` must implement the host's model capability and budget policy. This seam intentionally does not import ZCode's provider media stack.
 - PowerShell text is never interpreted by the POSIX parser. Its explicit trusted host classifiers govern virtual read-only commands and narrow root-contained deletion. Without those classifiers PowerShell is denied. The source POSIX parser and complete readonly policy are ported unchanged under [`shell`](<shell/bash-semantics.js>).
 - The loop is upstream v4.0.0's `runMemoryAgentLoop`: each turn renders a request from the accumulated `entries` (`renderRequest`), executes only policy-allowed calls as one batch, then writes each `tool_result` back in the call's declared order. Denied calls and calls the executor never answered get an in-place error result, so every `tool_use` has a matching `tool_result`. `createMemoryAgentRequest({messages,tools})` builds the `{base,entries,renderRequest}` triple from a prepared request.
-- Calls in one tool batch execute in parallel; all complete before the next model request. Tools returned by model request 5 (extraction) or 50 (Dream) still execute. There is no sixth/fifty-first request.
+- Adjacent read-only calls may execute in parallel; writes and edits wait for preceding reads and finish before later calls. All complete before the next model request. Tools returned by model request 5 (extraction) or 50 (Dream) still execute. There is no sixth/fifty-first request.
 - Background errors invoke `onError` without escaping into foreground conversation turns.
 
 ## Dormant recall
@@ -71,7 +71,7 @@ There is **no automatic Dream trigger**. The explicit call preserves 24-hour con
 
 ## Source behavior that is easy to misstate
 
-1. Extraction counts words by whitespace; an ordinary unspaced Chinese sentence counts as one and is skipped. This is source behavior, not a localization improvement.
+1. The portable engine defaults to the upstream three-whitespace-word prose gate. Since 0.2.1 the DSH adapter also recognizes at least three ICU word segments in a real user message containing Han characters. It marks the part without changing the original text sent to the model; synthetic reminders do not become eligible.
 1b. Since v4.0.0 the `~N messages` count excludes hidden reminder records (DSH: user messages whose `source.kind` is `runtime-context` or `agent-instructions`) while still counting interrupt markers. 3.16.1 counted both, which overstated the window.
 2. A direct Write/Edit tool part skips extraction even when that tool attempt failed. The source does not inspect tool success.
 3. Dream `filesTouched` records policy-permitted mutation attempts, including executor errors. It is **not** a count of confirmed committed writes.

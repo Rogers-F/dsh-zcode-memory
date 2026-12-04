@@ -25,7 +25,7 @@ export function createMemoryAgentRequest({ messages, tools, toolSearchEnabled = 
  * 回填到原位；被拒绝和缺失结果的 call 补错误结果，保证每个 tool_use 都有 tool_result。
  *
  * DSH 适配点：entries 是归一化消息而非 RuntimeMessageEntry；媒体投影走 projectMessages 钩子；
- * 宿主只提供单发 executeTool 时在这里批量并发，行为与上游一致。
+ * 宿主只提供单发 executeTool 时，连续只读调用可并发，写入和未知工具按声明顺序设置屏障。
  */
 export async function runMemoryAgentLoop(input) {
   const entries = cloneValue(input.entries ?? []);
@@ -95,7 +95,7 @@ export async function executeToolBatch(input, calls, options = {}) {
   const shared = { abortSignal, signal: options.signal ?? abortSignal, readState: options.readState ?? input.readState ?? new Map() };
   if (input.executeToolCalls) return input.executeToolCalls(calls, shared);
   const catalog = options.tools ?? input.tools ?? [];
-  return Promise.all(calls.map(async call => {
+  async function run(call) {
     throwIfAborted(abortSignal);
     if (semanticToolName(call, catalog) === 'Edit') {
       const args = toolInput(call, catalog);
@@ -103,8 +103,27 @@ export async function executeToolBatch(input, calls, options = {}) {
       if (!findReadState(shared.readState, path)) return { isError: true, content: EDIT_REQUIRES_READ, toolCallId: call.id, toolName: call.name };
     }
     const result = await input.executeTool({ id: call.id, name: call.name, input: call.input }, shared);
-    return { ...(result ?? {}), toolCallId: result?.toolCallId ?? result?.id ?? call.id, toolName: result?.toolName ?? call.name };
-  }));
+    if(result==null)return {isError:true,content:MEMORY_AGENT_MISSING_RESULT,toolCallId:call.id,toolName:call.name};
+    return { ...result, toolCallId: result.toolCallId ?? result.id ?? call.id, toolName: result.toolName ?? call.name };
+  }
+  const results=[];
+  let reads=[];
+  async function settleReads() {
+    if(!reads.length)return;
+    // 即使其中一个读取失败，也等其余已派发的调用结束；不能带着后台工作跨过写屏障。
+    const settled=await Promise.allSettled(reads.map(run));
+    reads=[];
+    for(const item of settled){
+      if(item.status==='rejected')throw item.reason;
+      results.push(item.value);
+    }
+  }
+  for(const call of calls){
+    if(['Read','Grep','Glob'].includes(semanticToolName(call,catalog)))reads.push(call);
+    else {await settleReads();results.push(await run(call));}
+  }
+  await settleReads();
+  return results;
 }
 
 /** Upstream v4.0.0 toolBatchModelEntries：结果 → tool 消息 + 批次附件。 */

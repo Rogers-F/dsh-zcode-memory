@@ -6,8 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 // Ordinary Node cannot read app.asar. Electron's Node mode supplies the ASAR
 // filesystem patches. Inherit stdio: sandboxed Windows cannot open pipe handles.
-const electron = process.env.DSH_INTEGRATION_ELECTRON ?? 'G:\\DeepSeek Harness\\DeepSeek Harness.exe';
-const installed = process.env.DSH_INTEGRATION_ROOT ?? path.join(path.dirname(electron), 'resources', 'app.asar', 'dsh');
+const electron = process.env.DSH_INTEGRATION_ELECTRON ?? process.env.DSH_NODE_EXECUTABLE;
+if (!electron) throw new Error('Set DSH_INTEGRATION_ELECTRON to the installed DSH Electron executable.');
+const desktopResources = process.platform === 'darwin' ? path.join(path.dirname(electron), '..', 'Resources') : path.join(path.dirname(electron), 'resources');
+const installed = process.env.DSH_INTEGRATION_ROOT ?? path.resolve(desktopResources, 'app.asar', 'dsh');
 const plugin = process.env.DSH_INTEGRATION_PLUGIN;
 if (plugin && !path.isAbsolute(plugin)) throw new Error('DSH_INTEGRATION_PLUGIN must be an absolute entry or package directory');
 const root = await mkdtemp(path.join(tmpdir(), 'dsh-memory-integration-'));

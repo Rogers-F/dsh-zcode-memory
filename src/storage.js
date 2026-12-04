@@ -382,33 +382,32 @@ export function createMemoryStorage(input) {
       const lines = result.content.split('\n');
       const start = (offset ?? 1) - 1;
       const isRangeView = start > 0 || limit !== undefined && limit < lines.length;
-      // Source Read uses isPartialView only for transformed/token-truncated output;
-      // explicit offset/limit ranges retain normal read-before-mutation authority.
+      // Explicit ranges permit a targeted Edit, never a whole-file replacement.
+      // Transformed/byte-truncated output is separately marked partial by the tool bridge.
       const viewed = { ...result, content: offset !== undefined || limit !== undefined ? lines.slice(start, limit === undefined ? undefined : start + limit).join('\n') : result.content, totalLines: lines.length, isRangeView, isPartialView: false };
       rememberRead(readState, viewed, offset, limit);
       return viewed;
     },
     loadIndexOnce(options = {}) {
-      if (!indexPromise) indexPromise = (async () => {
-        const readState = createReadState();
-        const filePath = path.join(rootDir, MEMORY_INDEX_FILE_NAME);
-        let raw = ''; let indexError;
-        try { raw = (await store.read(filePath, { ...options, readState })).content; }
-        catch (error) {
-          checkAbort(options.signal);
-          if (error?.name === 'AbortError') throw error;
-          if (!isMissing(error)) indexError = error;
-          readState.clear();
-        }
-        const content = formatProjectMemoryIndexContent(raw);
-        if (!content) readState.clear();
-        // Source distinguishes the raw observation from what reached the model.
-        // A cleaned/truncated index is not a complete view; keep raw bytes for
-        // freshness but require a real Read before mutation of this index.
-        if (raw !== content) for (const entry of readState.values()) entry.isPartialView = true;
-        return { raw, rawContent: raw, content, indexPath: filePath, filePath, readState, ...(indexError ? { indexError } : {}) };
-      })();
-      return indexPromise;
+      return indexPromise ??= store.readIndex(options);
+    },
+    // Read-only candidate. Only the host's committed compaction boundary may
+    // adopt it; an ordinary turn must keep the initially announced snapshot.
+    async readIndex(options = {}) {
+      const readState = createReadState();
+      const filePath = path.join(rootDir, MEMORY_INDEX_FILE_NAME);
+      let raw = ''; let indexError;
+      try { raw = (await store.read(filePath, { ...options, readState })).content; }
+      catch (error) {
+        checkAbort(options.signal);
+        if (error?.name === 'AbortError') throw error;
+        if (!isMissing(error)) indexError = error;
+        readState.clear();
+      }
+      const content = formatProjectMemoryIndexContent(raw);
+      if (!content) readState.clear();
+      if (raw !== content) for (const entry of readState.values()) entry.isPartialView = true;
+      return { raw, rawContent: raw, content, indexPath: filePath, filePath, readState, ...(indexError ? { indexError } : {}) };
     },
     write(filePath, content, options = {}) {
       const target = resolveStorePath(rootDir, filePath);
@@ -416,7 +415,9 @@ export function createMemoryStorage(input) {
       return serialized(stateKey(target), async () => {
         checkAbort(options.signal);
         const current = await optionalRead(rootDir, target, options.signal);
-        if (current) requireRead(options.readState, current);
+        if (current && requireRead(options.readState, current).isRangeView) {
+          throw failure('READ_REQUIRED', 'Read the complete memory file before replacing it with Write');
+        }
         const sessionId = options.sessionId ?? input.sessionId;
         const stamped = sessionId ? stampMemoryOriginSessionId({ content, filePath: target, memoryRoot: rootDir, sessionId }) : content;
         await atomicCommit(rootDir, target, stamped, current, options.signal);
@@ -430,14 +431,22 @@ export function createMemoryStorage(input) {
       return serialized(stateKey(target), async () => {
         checkAbort(options.signal);
         const current = await readMemoryFileFromStableHandle({ rootDir, filePath: target, signal: options.signal });
-        requireRead(options.readState, current);
+        const prior = requireRead(options.readState, current);
         const occurrences = current.content.split(oldString).length - 1;
         if (!occurrences || !options.replaceAll && occurrences !== 1) throw failure('EDIT_MATCH', 'Edit text must match exactly once unless replaceAll is true');
         let content = options.replaceAll ? current.content.split(oldString).join(newString) : current.content.replace(oldString, () => newString);
         const sessionId = options.sessionId ?? input.sessionId;
         if (sessionId) content = stampMemoryOriginSessionId({ content, filePath: target, memoryRoot: rootDir, sessionId });
         await atomicCommit(rootDir, target, content, current, options.signal);
-        return { ...await store.read(target, { readState: options.readState }), before: current.content, after: content, operation: 'update', changed: content !== current.content };
+        const updated = await store.read(target);
+        if (prior.isRangeView) {
+          // Edit renders a diff, not a fresh observation of the entire file.
+          // Even if the edit shrinks it to fit the former range, do not promote it.
+          const start = (prior.offset ?? 1) - 1;
+          const observed = updated.content.split('\n').slice(start, prior.limit === undefined ? undefined : start + prior.limit).join('\n');
+          rememberRead(options.readState, { ...updated, content: observed, isRangeView: true }, prior.offset, prior.limit);
+        } else rememberRead(options.readState, updated);
+        return { ...updated, before: current.content, after: content, operation: 'update', changed: content !== current.content };
       });
     },
     remove(filePath, options = {}) {
