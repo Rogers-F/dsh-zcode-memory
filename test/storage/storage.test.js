@@ -97,7 +97,14 @@ test('path containment, traversal, lowercase extension and sensitive Windows ali
 });
 
 test('index cleaning and truncation are exact upstream behavior across difficult Markdown', async () => {
-  const source = await sourceExports('memory/index-content.ts', ['formatMemoryIndexContent', 'formatProjectMemoryIndexContent'], { Lexer });
+  // v4.0.0 的 index-content.ts 从 @zcode/contracts 取 dropTrailingHighSurrogate；按同样方式注入上下文。
+  const contractsRoot = new URL('../../assets/upstream/apps/zcode-cli/packages/contracts/src/interfaces/', import.meta.url);
+  const contracts = await (async () => {
+    const text = await readFile(new URL('shared.ts', contractsRoot), 'utf8');
+    const stripped = stripTypeScriptTypes(text.replace(/^import\b[\s\S]*?;\s*/gm, ''), { mode: 'strip' }).replace(/\bexport\s+/gu, '');
+    return vm.runInNewContext(`${stripped}\n({dropTrailingHighSurrogate})`, {});
+  })();
+  const source = await sourceExports('memory/index-content.ts', ['formatMemoryIndexContent', 'formatProjectMemoryIndexContent'], { Lexer, dropTrailingHighSurrogate: contracts.dropTrailingHighSurrogate });
   const cases = ['', '  a\n b  ', '---\nsecret: ignored\n---\n<!-- hidden -->\n- [A](a.md)',
     'paragraph <!-- inline stays -->\n\n> <!-- quote stays -->\n\n- <!-- list stays -->\n\n```html\n<!-- code stays -->\n```\n\n<!-- top removed -->',
     Array.from({ length: 201 }, (_, n) => `line ${n}`).join('\n'), '中'.repeat(25001), '😀'.repeat(12501),

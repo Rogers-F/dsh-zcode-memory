@@ -1,6 +1,6 @@
 {
   "upstream": "ZCode",
-  "generatedAt": "2026-10-19",
+  "generatedAt": "2026-12-04",
   "entries": [
     {
       "portedPath": "src/engine/common.js",
@@ -9,7 +9,7 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/memory/memory-agent-loop.ts",
-          "sha256": "efa4e0d5f4e8972d979b802a8af3296f8151b84cac281d03f40e2734f4beae0a"
+          "sha256": "02b9fb46fee722d6f61c08df95001587e9f3f861370e9d2dbf225e3093a6ea32"
         },
         {
           "path": "apps/zcode-cli/packages/core/src/model/auxiliary-model-options.ts",
@@ -17,11 +17,11 @@
         },
         {
           "path": "apps/zcode-cli/packages/core/src/tool/read-file-state.ts",
-          "sha256": "7fd0f0515ce77c639403528ce860a0733586506e90555ff913964089e4b21bdb"
+          "sha256": "4c7cebe975290d3718f762974c42aace09cde1bd08e0c225a7e3fd2f858ec284"
         },
         {
           "path": "apps/zcode-cli/packages/core/src/runtime/helpers/project-memory-agent.ts",
-          "sha256": "0b225bd64acd3ebf432a7b02e2061fd935de235c5d21342a57f8b4a7a0725e4b"
+          "sha256": "9a990b8c76aa13c79866797a08b868da3238cffd56f800bff8cab6736fedcd48"
         }
       ]
     },
@@ -32,11 +32,11 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/memory/extraction.ts",
-          "sha256": "834b5639cbd1e90f2104bd9c61e9598835e9ecfc8953338529480837a09ff041"
+          "sha256": "35ba099328a3f646fc7c72e3ec00b367880dd360eaef0d832b64d3083bcd35b6"
         },
         {
           "path": "apps/zcode-cli/packages/core/src/runtime/helpers/project-memory-extraction.ts",
-          "sha256": "b575ae82752886c224cedf809d8e9a6050d481d56752337840723cc9b961030f"
+          "sha256": "9f0e487faf215892ee2ff4e2630cc11daba947f35b3a65eca659006e900fa127"
         }
       ]
     },
@@ -47,11 +47,11 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/memory/memory-agent-loop.ts",
-          "sha256": "efa4e0d5f4e8972d979b802a8af3296f8151b84cac281d03f40e2734f4beae0a"
+          "sha256": "02b9fb46fee722d6f61c08df95001587e9f3f861370e9d2dbf225e3093a6ea32"
         },
         {
           "path": "apps/zcode-cli/packages/core/src/runtime/helpers/tool-result.ts",
-          "sha256": "4242f5dfc4b56826bba2e71e076dc119814b9aec7658738bd9667ac27276291d"
+          "sha256": "8a31141d8f29a1cbf21655876c52ee35878421294754e72a21e4275b3a8961cd"
         }
       ]
     },
@@ -62,7 +62,7 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/memory/memory-agent-loop.ts",
-          "sha256": "efa4e0d5f4e8972d979b802a8af3296f8151b84cac281d03f40e2734f4beae0a"
+          "sha256": "02b9fb46fee722d6f61c08df95001587e9f3f861370e9d2dbf225e3093a6ea32"
         },
         {
           "path": "apps/zcode-cli/packages/core/src/memory/dream.ts",
@@ -97,7 +97,7 @@
         },
         {
           "path": "apps/zcode-cli/packages/core/src/runtime/helpers/project-memory-recall.ts",
-          "sha256": "14e204c53fcd4ca791ae0372c7d8818ab88ae194efd8e3fa260786e712aa8832"
+          "sha256": "607d508fde952ae8b9256a12b11aa1f559969477b11d57912a71a6076202c423"
         }
       ]
     },
@@ -112,7 +112,7 @@
         },
         {
           "path": "apps/zcode-cli/packages/core/src/runtime/helpers/project-memory-dream.ts",
-          "sha256": "bafdc766bb5d1008a4cb7ef2a51bd51fe0f78a927d4315c3af265ae3876e109b"
+          "sha256": "bb2723beb4ea04022203bcecc71a8b187d17512208f8d415a5a67787ac746b5c"
         }
       ]
     },
@@ -123,19 +123,19 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/runtime/helpers/project-memory-agent.ts",
-          "sha256": "0b225bd64acd3ebf432a7b02e2061fd935de235c5d21342a57f8b4a7a0725e4b"
+          "sha256": "9a990b8c76aa13c79866797a08b868da3238cffd56f800bff8cab6736fedcd48"
         },
         {
           "path": "apps/zcode-cli/packages/core/src/runtime/helpers/project-memory-extraction.ts",
-          "sha256": "b575ae82752886c224cedf809d8e9a6050d481d56752337840723cc9b961030f"
+          "sha256": "9f0e487faf215892ee2ff4e2630cc11daba947f35b3a65eca659006e900fa127"
         },
         {
           "path": "apps/zcode-cli/packages/core/src/runtime/helpers/project-memory-recall.ts",
-          "sha256": "14e204c53fcd4ca791ae0372c7d8818ab88ae194efd8e3fa260786e712aa8832"
+          "sha256": "607d508fde952ae8b9256a12b11aa1f559969477b11d57912a71a6076202c423"
         },
         {
           "path": "apps/zcode-cli/packages/core/src/runtime/helpers/project-memory-dream.ts",
-          "sha256": "bafdc766bb5d1008a4cb7ef2a51bd51fe0f78a927d4315c3af265ae3876e109b"
+          "sha256": "bb2723beb4ea04022203bcecc71a8b187d17512208f8d415a5a67787ac746b5c"
         }
       ]
     },
@@ -146,7 +146,7 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/tool/handlers/bash-command-parser.ts",
-          "sha256": "8edfb2ddb48e70a3e191bbc7f7fa23307f8a8e5d1d630e06536a734b8f29df4c"
+          "sha256": "81b8dd565313db75936dacd606db86306e1724a42073d72f2c3ae41d48b8c05b"
         }
       ]
     },
@@ -157,7 +157,7 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/tool/handlers/bash-git-runtime-safety.ts",
-          "sha256": "5a1e2fcd26a08d655b8b822ed65b4ed792053637bb19ffa26b3ea8865cd12266"
+          "sha256": "18a036deb0934cfbe1d802761952d4e2f0138642c8ca30dccbc41d82cc5986ab"
         }
       ]
     },
@@ -168,7 +168,7 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/tool/handlers/bash-readonly-policy-argv-direct.ts",
-          "sha256": "2c1c54ab00a6b3f40a22e53dda371c3710694a4eaf2ce5a5ebdfc2f28f320c7d"
+          "sha256": "515acf62878e334063b776c1ec05c535a571487f2ae8fcaaa3425f1d03715877"
         }
       ]
     },
@@ -190,7 +190,7 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/tool/handlers/bash-readonly-policy-argv-git.ts",
-          "sha256": "0f189a35e51475e5190bc54232b2115f36d95015af4dbad455f11f6d3a0ee239"
+          "sha256": "90d308aee6ab8b6a64940c866290b2404f11f71e66f3262d5791832478961615"
         }
       ]
     },
@@ -212,7 +212,7 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/tool/handlers/bash-readonly-policy-argv.ts",
-          "sha256": "8d2117033e350d4aad179f60f85dc4338839102001b9bacc37d0bbff0b4fdbdd"
+          "sha256": "9bd14fc1c811763374f54df4730cdf548d1f07b67925640db459a89719691aa9"
         }
       ]
     },
@@ -223,7 +223,7 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/tool/handlers/bash-readonly-policy-callbacks.ts",
-          "sha256": "a32b0d8880afb1cb548b6e28888c634f26a9eaa887d72722edb75de3fbd321a4"
+          "sha256": "2e96101c0d632e1342ad2ffd61302d013356c7fb3fea8b29a1ee2e71f83e51ab"
         }
       ]
     },
@@ -245,7 +245,7 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/tool/handlers/bash-readonly-policy-flags-file.ts",
-          "sha256": "a4ba6213443ce40971c4a0298620ebb8d8a91a4486905ff667580265aa9542ae"
+          "sha256": "78337a4445a08eef38e3efac7d37f8e4538e6f1d60b39aed7633213a2d5817de"
         }
       ]
     },
@@ -256,7 +256,7 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/tool/handlers/bash-readonly-policy-flags-git.ts",
-          "sha256": "2af5b0dbb404f2cebb61ff2cacf7234a594d0101a16d7362d147f63360bd075a"
+          "sha256": "a0e27d613c92be4932cfbdda12a240b06f6a629996dc38b8bf58d75a22f4aeb8"
         }
       ]
     },
@@ -278,7 +278,7 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/tool/handlers/bash-readonly-policy-flags-text.ts",
-          "sha256": "2c32b4b182aa3ae75aed6b05174a8ccd79d0c21639c3b7903ea7b2b65bde7556"
+          "sha256": "819e318d640eeabfbe87db27be9b6c774383295d69b225fb673f483e84395a89"
         }
       ]
     },
@@ -311,7 +311,7 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/tool/handlers/bash-readonly-policy-git-subcommands-core.ts",
-          "sha256": "4fc62adedecfeac584b84123c9ba2e209f522de667df9b5993e89c413b7b9746"
+          "sha256": "20b8550c0e66f5ccf5d45665e6559deb3b6b1d40be59cda689f7e58ac857ebed"
         }
       ]
     },
@@ -333,7 +333,7 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/tool/handlers/bash-readonly-policy-multiword-core.ts",
-          "sha256": "d149ff2ebeaf6b4f3859b105bf7ccbd1991e3b95647b2ac10ea39ec43a305a4c"
+          "sha256": "cab241555c2d23d72d4f86f936598224e0362aaca89eb3aeebcace0507a24388"
         }
       ]
     },
@@ -355,7 +355,7 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/tool/handlers/bash-readonly-policy-simple-commands.ts",
-          "sha256": "bc04ba9f883a5c83d3b079bf5420abcd4c1264e5ef5251e19325a7ef425425b0"
+          "sha256": "4fc20303bd7a008c98b8fa78c13bd879f635f65898d0dcfc0e8e06e14f093a03"
         }
       ]
     },
@@ -388,7 +388,7 @@
       "sources": [
         {
           "path": "apps/zcode-cli/packages/core/src/tool/handlers/bash-semantics.ts",
-          "sha256": "49dd9cd039e6c6e7241bbb7a6ee03453fcc0348427604aa39eb23c7b6c2c2595"
+          "sha256": "ab3e76e3f777df73eedd2397ff31e66b56215d455f2fc97b9abdcd079f323513"
         }
       ]
     },

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// DSH 0.2.1 native ConfigForms Adapter. Only the shared Host form owns enabled.
+// DSH 0.2.2-rc.5 native ConfigForms Adapter. Only the shared Host form owns enabled.
 // Files use the existing authenticated Connection RPC/HTTP Adapter; no second settings store.
 import { createDshMemoryApi } from './transport.js';
 import { MemoryClientError } from './model.js';

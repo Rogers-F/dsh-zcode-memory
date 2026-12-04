@@ -8,12 +8,12 @@
 import { resolve } from 'node:path';
 import { buildMemorySelectorRequest, formatMemoryManifest, formatRelevantMemoryAttachment } from '../prompts.js';
 import { auxiliaryModelOptions, cloneValue, findReadState, forwardAbort, pathKey, textContent } from './common.js';
+import { ACTIVE_PROJECT_MEMORY_RETRIEVAL_BRANCH, ENABLE_PROJECT_MEMORY_SEMANTIC_RECALL, PROJECT_MEMORY_RETRIEVAL_BRANCHES, resolveProjectMemoryRetrievalBranch } from './retrieval-branch.js';
 
-export const ENABLE_PROJECT_MEMORY_SEMANTIC_RECALL = false;
+// 分支判定统一由 retrieval-branch.js 拥有（对齐上游 project-memory-retrieval-branch.ts）；
+// 这里只做再导出，保持既有 import 面不变。
+export { ACTIVE_PROJECT_MEMORY_RETRIEVAL_BRANCH, ENABLE_PROJECT_MEMORY_SEMANTIC_RECALL, PROJECT_MEMORY_RETRIEVAL_BRANCHES, resolveProjectMemoryRetrievalBranch };
 export const MEMORY_RECALL_SESSION_CHARACTER_LIMIT = 61_440;
-export const PROJECT_MEMORY_SEMANTIC_RECALL_ENABLED = ENABLE_PROJECT_MEMORY_SEMANTIC_RECALL;
-export function resolveProjectMemoryRetrievalBranch(enabled = PROJECT_MEMORY_SEMANTIC_RECALL_ENABLED) { return enabled ? 'semantic-recall' : 'default-index'; }
-export const ACTIVE_PROJECT_MEMORY_RETRIEVAL_BRANCH = resolveProjectMemoryRetrievalBranch();
 export function createMemoryRecallState() { return { recalledContentCharacters: 0, recalledPaths: new Set() }; }
 export function canStartMemoryRecall(state) { return state.recalledContentCharacters < MEMORY_RECALL_SESSION_CHARACTER_LIMIT; }
 export function recordRecalledMemories(state, memories) {

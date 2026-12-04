@@ -9,15 +9,34 @@ import { captureMemorySnapshot } from './common.js';
 
 const info = message => message.info ?? message;
 const parts = message => message.parts ?? (typeof message.content === 'string' ? [{ type: 'text', text: message.content }] : message.content ?? []);
+/**
+ * Upstream v4.0.0 修正：公告/指令持久化成隐藏记录后，「~N messages」把它们也算进去，
+ * 数字比实际对话大。这里按 DSH 的 source.kind 判定隐藏提醒记录（运行时上下文、指令权威记录），
+ * 中断标记仍按普通 user 文本计入（DSH 暂无该 source，保留上游的逃生口）。
+ */
+const HIDDEN_REMINDER_SOURCE_KINDS = Object.freeze(['runtime-context', 'agent-instructions', 'agent-instructions-update']);
+const INTERRUPT_MARKER_SOURCE = 'interrupt-marker';
+function isHiddenReminderMessage(message) {
+  const meta = info(message);
+  return meta.role === 'user' && typeof meta.sourceKind === 'string' && HIDDEN_REMINDER_SOURCE_KINDS.includes(meta.sourceKind);
+}
+function isConversationMessage(message) {
+  return !isHiddenReminderMessage(message) || info(message).semantics?.source === INTERRUPT_MARKER_SOURCE;
+}
 function afterCursor(messages, cursor) {
   if (!cursor) return messages;
   const index = messages.findIndex(message => info(message).id === cursor);
   return index < 0 ? undefined : messages.slice(index + 1);
 }
+/** Upstream v4.0.0 countMessagesAfterCursor：cursor 缺失时 findIndex 视为 -1，等价于从头计数。 */
+function countMessagesAfterCursor(messages, cursor) {
+  const cursorIndex = cursor ? messages.findIndex(message => info(message).id === cursor) : -1;
+  return messages.slice(cursorIndex + 1).filter(isConversationMessage).length;
+}
 export function evaluateMemoryExtraction(snapshot, cursor) {
   const messages = snapshot.durableMessages;
   const after = afterCursor(messages, cursor);
-  const messageCount = (after ?? messages).length;
+  const messageCount = countMessagesAfterCursor(messages, cursor);
   for (const message of after ?? []) {
     if (info(message).role !== 'assistant') continue;
     for (const part of parts(message)) {
@@ -39,7 +58,7 @@ export function evaluateMemoryExtraction(snapshot, cursor) {
 }
 
 /** One running snapshot and only the newest pending snapshot. Failures/cancellation never advance cursor. */
-export function createMemoryExtractionScheduler(execute, { onError = () => {} } = {}) {
+export function createMemoryExtractionScheduler(execute, { onError = () => {}, onDrained } = {}) {
   let cursor;
   let latestPending;
   let running;
@@ -71,7 +90,12 @@ export function createMemoryExtractionScheduler(execute, { onError = () => {} } 
         current = shuttingDown ? undefined : latestPending;
         latestPending = undefined;
       }
-    } finally { if (shuttingDown) latestPending = undefined; running = undefined; }
+    } finally {
+      if (shuttingDown) latestPending = undefined;
+      running = undefined;
+      // Upstream v4.0.0 onDrained：排空这一刻对宿主可见（关闭会话、释放 recall 缓存等在此之前都不算完成）。
+      try { onDrained?.(); } catch (error) { report(error); }
+    }
   }
   return {
     async drain() { while (running) await running; },

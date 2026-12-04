@@ -1,13 +1,19 @@
 /** SPDX-License-Identifier: Apache-2.0
  * Derived from ZCode tests/memory-agent-loop.test.ts. Modified for node:test and host wire-name seam.
+ * v0.2.0: aligned to ZCode v4.0.0 entries/renderRequest/executeToolCalls loop shape.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { evaluateMemoryAgentToolPolicy, runMemoryAgentLoop, captureMemorySnapshot } from '../src/engine/index.js';
+import { createMemoryAgentRequest, evaluateMemoryAgentToolPolicy, runMemoryAgentLoop, captureMemorySnapshot } from '../src/engine/index.js';
 import { memoryRoot, workspace, tools, model, deferred, temporaryStorage, storageExecutor } from './engine-helpers.js';
 const decide=(name,input,extra={})=>evaluateMemoryAgentToolPolicy({rootDir:memoryRoot,workingDirectory:workspace,workspaceRoot:workspace,tools,toolCall:{id:'call',name,input},...extra});
-const base={rootDir:memoryRoot,workingDirectory:workspace,workspaceRoot:workspace,maxTurns:5,request:{messages:[{role:'system',content:'Main context'}],tools,toolSearchEnabled:false}};
+const mainMessages=[{role:'system',content:'Main context'}];
+// Upstream v4.0.0：一轮请求 = renderRequest(entries)，初始 entries 为空，基座消息由 renderRequest 补齐。
+const loop=(patch={})=>{
+  const request=createMemoryAgentRequest({messages:mainMessages,tools:patch.tools??tools,toolSearchEnabled:false});
+  return {rootDir:memoryRoot,workingDirectory:workspace,workspaceRoot:workspace,maxTurns:5,...request,...patch};
+};
 
 test('source shell policy permits safe env/input redirects/devnull but denies writes/wrappers/recursive/glob rm',()=>{
   for(const command of ['head -n 5 /workspace/file','LANG=C head /workspace/file','head < /workspace/file','head /workspace/file > /dev/null',`rm -f '${join(memoryRoot,'old.md')}'`,`rm -f '${join(memoryRoot,'.git','old.md')}'`]) assert.equal(decide('Bash',{command}).allowed,true,command);
@@ -21,14 +27,14 @@ test('policy allows only registered explicit read tools and contained safe lower
 });
 test('original DSH wire names are retained, semantic names only influence policy',async()=>{
   const hostTools=[{name:'write',semanticName:'Write',parameters:{type:'object'},inputSchema:{type:'object'}}];let seen;let count=0;
-  const result=await runMemoryAgentLoop({...base,request:{...base.request,tools:hostTools},model:model(async request=>{assert.equal(request.tools,hostTools);return ++count===1?{text:'',toolCalls:[{id:'id',name:'write',input:{file_path:join(memoryRoot,'a.md'),content:'yes'}}]}:{text:'done'};}),executeTool:async(call)=>{seen=call;return{success:true,output:'done'};}});
-  assert.equal(seen.name,'write');assert.equal(result.messages.find(message=>message.role==='tool').toolName,'write');
+  const result=await runMemoryAgentLoop(loop({tools:hostTools,model:model(async request=>{assert.equal(request.tools,hostTools);return ++count===1?{text:'',toolCalls:[{id:'id',name:'write',input:{file_path:join(memoryRoot,'a.md'),content:'yes'}}]}:{text:'done'};}),executeTool:async(call)=>{seen=call;return{success:true,output:'done'};}}));
+  assert.equal(seen.name,'write');assert.equal(result.entries.find(message=>message.role==='tool').toolName,'write');
 });
 test('canonical assistant response preserves replay metadata and block ordering while calls still execute',async()=>{
   const canonical={id:'native-message',role:'assistant',source:{kind:'model',provider:'provider',model:'thinking-model',replayState:{response:{opaque:'response-id'},blocks:[{signature:'first'},{signature:'second'},{signature:'third'}]}},content:[{type:'text',text:'prefix'},{type:'reasoning',text:'reasoning'},{type:'tool-call',id:'native-call',name:'Read',arguments:'{}'}]};
   let count=0,executed=0;const requests=[];
-  const result=await runMemoryAgentLoop({...base,model:model(async request=>{requests.push(request);return ++count===1?{text:'prefix',reasoning:[{type:'reasoning',text:'reasoning'}],toolCalls:[{id:'native-call',name:'Read',input:{}}],assistantMessage:canonical}:{text:'done'};}),executeTool:async call=>{assert.equal(call.id,'native-call');executed++;return{success:true,output:'read result'};}});
-  const replay=requests[1].messages.find(message=>message.id==='native-message');assert.deepEqual(replay,canonical);assert.equal(executed,1);assert.equal(result.messages.filter(message=>message.role==='tool').length,1);
+  const result=await runMemoryAgentLoop(loop({model:model(async request=>{requests.push(request);return ++count===1?{text:'prefix',reasoning:[{type:'reasoning',text:'reasoning'}],toolCalls:[{id:'native-call',name:'Read',input:{}}],assistantMessage:canonical}:{text:'done'};}),executeTool:async call=>{assert.equal(call.id,'native-call');executed++;return{success:true,output:'read result'};}}));
+  const replay=requests[1].messages.find(message=>message.id==='native-message');assert.deepEqual(replay,canonical);assert.equal(executed,1);assert.equal(result.entries.filter(message=>message.role==='tool').length,1);
   assert.notEqual(replay,canonical);assert.notEqual(replay.source.replayState,canonical.source.replayState);
 });
 test('snapshot retains all real tool contract fields except the source-excluded ToolSearch entry',()=>{
@@ -45,36 +51,36 @@ test('PowerShell never goes through Bash parsing and only explicit host decision
 });
 test('five and fifty request budgets both execute final tool calls and retain real catalog/schema/context',async()=>{
   for(const budget of [5,50]) {
-    let requests=0,executions=0;const initial=structuredClone(base.request.messages);
-    const result=await runMemoryAgentLoop({...base,maxTurns:budget,model:model(async request=>{
+    let requests=0,executions=0;const initial=structuredClone(mainMessages);
+    const result=await runMemoryAgentLoop(loop({maxTurns:budget,model:model(async request=>{
       requests++;assert.equal(request.tools,tools);assert.equal(request.options.maxOutputTokens,5000);assert.equal(request.options.reasoningLevel,'low');assert.equal(request.messages[0].content,'Main context');
       return {text:`turn ${requests}`,toolCalls:[{id:`id-${requests}`,name:requests===budget?'Write':'Read',input:{file_path:join(memoryRoot,'a.md'),content:'fact'}}]};
-    }),executeTool:async()=>{executions++;return{success:true,output:'result'};}});
-    assert.equal(requests,budget);assert.equal(executions,budget);assert.equal(result.turns,budget);assert.equal(result.messages.at(-1).toolCallId,`id-${budget}`);assert.deepEqual(base.request.messages,initial);
+    }),executeTool:async()=>{executions++;return{success:true,output:'result'};}}));
+    assert.equal(requests,budget);assert.equal(executions,budget);assert.equal(result.turns,budget);assert.equal(result.entries.at(-1).toolCallId,`id-${budget}`);assert.deepEqual(mainMessages,initial);
   }
 });
 test('missing tool and policy rejection close the original call ids without executor invocation',async()=>{
   let executions=0,count=0;
-  const result=await runMemoryAgentLoop({...base,model:model(async()=>++count===1?{text:'',toolCalls:[{id:'missing',name:'Unknown',input:{}},{id:'blocked',name:'Agent',input:{}}]}:{text:'done'}),executeTool:async()=>{executions++;}});
-  assert.equal(executions,0);const results=result.messages.filter(message=>message.role==='tool');
+  const result=await runMemoryAgentLoop(loop({model:model(async()=>++count===1?{text:'',toolCalls:[{id:'missing',name:'Unknown',input:{}},{id:'blocked',name:'Agent',input:{}}]}:{text:'done'}),executeTool:async()=>{executions++;}}));
+  assert.equal(executions,0);const results=result.entries.filter(message=>message.role==='tool');
   assert.deepEqual(results.map(message=>message.toolCallId),['missing','blocked']);assert.match(results[0].content,/No such tool available: Unknown/);assert.equal(results.every(message=>message.isError),true);
 });
 test('media projection occurs on every request including media produced by tools',async()=>{
   let requests=0,projections=0;
-  const result=await runMemoryAgentLoop({...base,projectMessages:messages=>{projections++;return messages.map(message=>Array.isArray(message.content)?{...message,content:message.content.filter(block=>block.type!=='video')}:message);},model:model(async request=>{requests++;assert.equal(request.messages.flatMap(message=>message.content).some(block=>block?.type==='video'),false);return requests===1?{text:'',reasoning:[{type:'reasoning',text:'reason',providerOptions:{id:'provider'}}],toolCalls:[{id:'r',name:'Read',input:{}}]}:{text:'done'};}),executeTool:async()=>({success:true,modelContent:[{type:'video',dataUrl:'video'}, {type:'text',text:'result'}]})});
-  assert.equal(projections,2);assert.equal(result.messages.find(message=>message.role==='assistant').content[0].providerOptions.id,'provider');
+  const result=await runMemoryAgentLoop(loop({projectMessages:messages=>{projections++;return messages.map(message=>Array.isArray(message.content)?{...message,content:message.content.filter(block=>block.type!=='video')}:message);},model:model(async request=>{requests++;assert.equal(request.messages.flatMap(message=>message.content).some(block=>block?.type==='video'),false);return requests===1?{text:'',reasoning:[{type:'reasoning',text:'reason',providerOptions:{id:'provider'}}],toolCalls:[{id:'r',name:'Read',input:{}}]}:{text:'done'};}),executeTool:async()=>({success:true,modelContent:[{type:'video',dataUrl:'video'}, {type:'text',text:'result'}]})}));
+  assert.equal(projections,2);assert.equal(result.entries.find(message=>message.role==='assistant').content[0].providerOptions.id,'provider');
 });
 test('abort after executor result prevents all subsequent model requests',async()=>{
   const controller=new AbortController();let requests=0;
-  await assert.rejects(runMemoryAgentLoop({...base,abortSignal:controller.signal,model:model(async()=>{requests++;return{text:'',toolCalls:[{id:'r',name:'Read',input:{}}]};}),executeTool:async()=>{controller.abort();return{success:true,output:'late'};}}),{name:'AbortError'});
+  await assert.rejects(runMemoryAgentLoop(loop({abortSignal:controller.signal,model:model(async()=>{requests++;return{text:'',toolCalls:[{id:'r',name:'Read',input:{}}]};}),executeTool:async()=>{controller.abort();return{success:true,output:'late'};}})),{name:'AbortError'});
   assert.equal(requests,1);
 });
 test('parallel calls execute as a complete batch and Edit requires inherited or completed Read',async t=>{
   const storage=await temporaryStorage(t);const file=join(storage.rootDir,'fact.md');await storage.write(file,'original');
   let count=0;const requests=[];
-  const result=await runMemoryAgentLoop({...base,rootDir:storage.rootDir,request:{...base.request},model:model(async request=>{requests.push(request);return ++count===1?{text:'',toolCalls:[{id:'no-read',name:'Edit',input:{file_path:file,old_string:'original',new_string:'bad'}}]}:count===2?{text:'',toolCalls:[{id:'read',name:'Read',input:{file_path:file}}]}:count===3?{text:'',toolCalls:[{id:'edit',name:'Edit',input:{file_path:file,old_string:'original',new_string:'changed'}}]}:{text:'done'};}),executeTool:storageExecutor(storage)});
-  assert.equal(result.messages.find(message=>message.toolCallId==='no-read').isError,true);assert.equal((await storage.read(file)).content,'changed');
+  const result=await runMemoryAgentLoop(loop({rootDir:storage.rootDir,model:model(async request=>{requests.push(request);return ++count===1?{text:'',toolCalls:[{id:'no-read',name:'Edit',input:{file_path:file,old_string:'original',new_string:'bad'}}]}:count===2?{text:'',toolCalls:[{id:'read',name:'Read',input:{file_path:file}}]}:count===3?{text:'',toolCalls:[{id:'edit',name:'Edit',input:{file_path:file,old_string:'original',new_string:'changed'}}]}:{text:'done'};}),executeTool:storageExecutor(storage)}));
+  assert.equal(result.entries.find(message=>message.toolCallId==='no-read').isError,true);assert.equal((await storage.read(file)).content,'changed');
   const seed=new Map();await storage.read(file,{readState:seed});
-  await runMemoryAgentLoop({...base,rootDir:storage.rootDir,maxTurns:1,readState:seed,model:model(async()=>({text:'',toolCalls:[{id:'seeded',name:'Edit',input:{file_path:file,old_string:'changed',new_string:'inherited'}}]})),executeTool:storageExecutor(storage)});
+  await runMemoryAgentLoop(loop({rootDir:storage.rootDir,maxTurns:1,readState:seed,model:model(async()=>({text:'',toolCalls:[{id:'seeded',name:'Edit',input:{file_path:file,old_string:'changed',new_string:'inherited'}}]})),executeTool:storageExecutor(storage)}));
   assert.equal((await storage.read(file)).content,'inherited');assert.equal(seed.get(file)?.content ?? [...seed.values()][0].content,'changed');
 });

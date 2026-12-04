@@ -7,7 +7,7 @@
 import { basename, resolve } from 'node:path';
 import { buildMemoryDreamPrompt } from '../prompts.js';
 import { captureMemorySnapshot, findReadState, forwardAbort, throwIfAborted } from './common.js';
-import { runMemoryAgentLoop } from './agent-loop.js';
+import { createMemoryAgentRequest, executeToolBatch, runMemoryAgentLoop } from './agent-loop.js';
 import { collectDreamTouchedPaths } from './tool-policy.js';
 
 export const DREAM_MAX_TURNS = 50;
@@ -61,9 +61,18 @@ export function createMemoryDream({ storage, recall, readState = new Map(), now 
       throwIfAborted(abort.signal);
       const prompt = buildMemoryDreamPrompt({ memoryRoot: snapshot.memoryRoot, sessionIds: ids, transcriptRoot: options.transcriptRoot });
       const request = snapshot.prepareRequest ? await snapshot.prepareRequest(prompt, snapshot) : { messages: [...snapshot.messages, { role: 'user', content: prompt }], tools: snapshot.tools, toolSearchEnabled: false };
+      const { entries, renderRequest } = createMemoryAgentRequest(request);
       const touched = new Set();
-      const loop = await runMemoryAgentLoop({ ...snapshot, abortSignal: abort.signal, request, rootDir: snapshot.memoryRoot, maxTurns: DREAM_MAX_TURNS,
-        onToolCall(call) { collectDreamTouchedPaths(touched, { ...snapshot, rootDir: snapshot.memoryRoot, toolCall: call }); },
+      const loopInput = { ...snapshot, abortSignal: abort.signal, rootDir: snapshot.memoryRoot, maxTurns: DREAM_MAX_TURNS };
+      // 上游 v4.0.0：touched 的收集挂在批量执行之前，写尝试（不只是成功写入）都算。
+      const loop = await runMemoryAgentLoop({
+        ...loopInput,
+        entries,
+        renderRequest,
+        executeToolCalls: (calls, executionOptions) => {
+          for (const call of calls) collectDreamTouchedPaths(touched, { ...snapshot, rootDir: snapshot.memoryRoot, toolCall: call });
+          return executeToolBatch(loopInput, calls, executionOptions);
+        },
       });
       throwIfAborted(abort.signal);
       const paths = [...touched];

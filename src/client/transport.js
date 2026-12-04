@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// DSH 0.2.1-rc.2: prefer the public Connection RPC capability for every carrier.
+// DSH 0.2.2-rc.5: prefer the public Connection RPC capability for every carrier.
 // HTTP remains an explicit compatibility Adapter only when RPC is absent.
 // Never inspect/copy tokens, choose a localhost port, or retry a rejected RPC through HTTP.
 import { createMemoryApi, createMemoryRpcApi } from './api.js';

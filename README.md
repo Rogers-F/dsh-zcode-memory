@@ -1,8 +1,21 @@
 # DSH ZCode Memory
 
-把 ZCode 3.16.1 源码快照中的工作区记忆迁移为 DSH 0.2.1-rc.2 插件。不是只改提示词，也不是向量检索演示：包含文件协议、冻结索引、自动提取、受限工具循环、三种 agent scope、只读管理页，以及上游默认未启用的 recall/Dream 引擎。
+把 ZCode **v4.0.0**（`a4b44451`，2026-11-23）源码快照中的工作区记忆迁移为 DSH 0.2.2-rc.5 插件。不是只改提示词，也不是向量检索演示：包含文件协议、冻结索引、自动提取、受限工具循环、三种 agent scope、只读管理页，以及上游默认未启用的 recall/Dream 引擎。
 
 **这是行为移植，不是两个宿主的二进制或模型输出完全相同保证。** 已知差异见下方。安装和升级请通过DSH插件页操作。Apache-2.0，独立项目，非 Z.ai/DeepSeek 官方插件。
+
+## 0.2.0 上游基线对齐 ZCode v4.0.0
+
+上游快照从 3.16.1 升到 v4.0.0，`package.json` 的 `engines.dsh` 与五个 peer 依赖同步到 `0.2.2-rc.5`。记忆核心改动逐项落地：
+
+- **消息计数修正。** `~N messages` 不再把公告/指令这类隐藏记录算进对话窗口（DSH 侧按 `source.kind` 的 `runtime-context` / `agent-instructions` 判定），中断标记仍照常计入。3.16.1 会把两者一起算，数字偏大。
+- **排空回调。** 提取调度器新增 `onDrained`，在排空那一刻通知宿主；`createMemoryEngine` 可直接透传。
+- **循环结构对齐。** `runMemoryAgentLoop` 改成上游 v4.0.0 的 `entries` / `renderRequest` / `executeToolCalls` 形态：每轮从全部 entries 重新渲染请求，策略放行的 call 批量执行，结果按 call 声明顺序原位回填；被拒绝和始终没拿到结果的 call 补错误结果，保证每个 `tool_use` 都有 `tool_result`。新增 `createMemoryAgentRequest()` 把「基座消息 + 工具目录」装配成这一形态。
+- **索引截断警告变具体。** 超出 200 行 / 25 KB 时不再只说「只加载了一部分」，而是给出被切掉的行数、起始行，以及被切掉第一行的预览（带词边界回退，不切断 UTF-16 代理对）。新增导出 `MEMORY_INDEX_FILE_NAME`。
+- **检索分支独立成模块。** `project-memory-retrieval-branch.ts` 对应到 `src/engine/retrieval-branch.js`，`default-index` / `semantic-recall` 的判定只有这一个所有者；语义召回仍按上游硬编码关闭。
+- **提示词标点。** Memory 段的三处破折号改成逗号/冒号，与上游 v4.0.0 一致。
+
+一处有意的 DSH 差异：上游把「Edit 前必须先 Read」搬进了主执行器。DSH 的内存循环持有独立 `readState`，因此这道校验落在批量执行的派发边界上——仍发生在派发之后，所以 Dream 的 `filesTouched` 依旧把被拒的写尝试计入，与上游一致。回归用例见 `test/engine-alignment.test.js`。
 
 ## 0.1.4 设置页布局对齐 ZCode
 
@@ -105,7 +118,7 @@ $DSH_HOME/zcode-memory/memories/projects/<slug>-<sha256前16位>/memory/
 
 ## 默认关闭的能力不是遗失功能
 
-- **Semantic Recall**：完整manifest/selector/异步prefetch/consume/预算/失效逻辑保留，生产常量仍关闭（与源当前默认分支一致）。DSH 0.2.1的公开LLM接口没有已验证的原生structured-output合同，所以DSH Adapter明确报告不支持，不能把独立引擎测试误称为DSH语义召回端到端通过。
+- **Semantic Recall**：完整manifest/selector/异步prefetch/consume/预算/失效逻辑保留，生产常量仍关闭（与源当前默认分支一致）。DSH 0.2.2-rc.5 的公开 LLM 接口没有已验证的原生 structured-output 合同，所以DSH Adapter明确报告不支持，不能把独立引擎测试误称为DSH语义召回端到端通过。
 - **Dream**：完整24h/10min/5其他session gate、PID锁、50轮工具循环、合并整理prompt和一次性memory_update保留并测试；没有新增自动触发。源本身也未接产品触发点。DSH transcript归属/mtime Adapter未作为产品入口接线，未宣称它能从当前DSH历史自动整理。
 
 ## 安全、费用与有意差异

@@ -2,7 +2,7 @@
 
 This is an independent adaptation, not an official Z.ai or DeepSeek product and not endorsed by either.
 
-Copyright 2026 Z.AI Co., Ltd. ZCode-derived memory prompts, storage rules, engine and shell-policy implementation are licensed under Apache License 2.0. The exact source snapshot version is 3.16.1; it was supplied without Git metadata. Per-file SHA256 identities appear in assets/source-manifest.json and src/engine/source-manifest.json. Do not infer a commit ID from a later remote branch lookup.
+Copyright 2026 Z.AI Co., Ltd. ZCode-derived memory prompts, storage rules, engine and shell-policy implementation are licensed under Apache License 2.0. The exact source snapshot version is 4.0.0, taken from the public zai-org/ZCode tag v4.0.0 (commit a4b44451, "chore: sync ZCode source v4.0.0"). Per-file SHA256 identities appear in assets/source-manifest.json and src/engine/source-manifest.json.
 
 MODIFICATIONS (2026-10-19): TypeScript ported to JavaScript ESM; host services replaced with DSH scoped prompt/session/tool/model Adapters; .zcode storage names mapped to a separate DSH-owned store; DSH-native authenticated readonly UI; stricter symlink/case/size/partial-read safety rules; snapshot/cancellation control; model request/replay metadata audit. See README.md and assets/STORAGE-NOTES.md for intentional differences. Modified source files carry notices.
 

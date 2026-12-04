@@ -30,8 +30,13 @@ import { isMap, parseDocument, parse as parseYaml } from 'yaml';
  * @typedef {{filename:string,filePath:string,mtimeMs:number,description?:string,
  * type?:'user'|'feedback'|'project'|'reference'}} MemoryManifestEntry
  */
+/** 记忆目录里的索引文件名；上下文前缀注入它，compaction 补回据此排除它。 */
+export const MEMORY_INDEX_FILE_NAME = 'MEMORY.md';
 export const MEMORY_INDEX_LINE_LIMIT = 200;
 export const MEMORY_INDEX_CHARACTER_LIMIT = 25_000;
+// 被截掉的第一行的预览上限（含省略号）。
+const OMITTED_LINE_PREVIEW_MAX_CHARS = 80;
+const OMITTED_LINE_PREVIEW_ELLIPSIS = '…';
 export const MEMORY_FILE_MAX_BYTES = 5 * 1024 * 1024;
 export const MEMORY_RECALL_TYPES = Object.freeze(['user', 'feedback', 'project', 'reference']);
 const MANIFEST_FILE_LIMIT = 200;
@@ -128,7 +133,8 @@ export function formatMemoryIndexContent(content) {
   const trimmed = content.trim();
   if (!trimmed) return '';
   const lines = trimmed.split('\n');
-  const lineTruncated = lines.length > MEMORY_INDEX_LINE_LIMIT;
+  const lineCount = lines.length;
+  const lineTruncated = lineCount > MEMORY_INDEX_LINE_LIMIT;
   const characterTruncated = trimmed.length > MEMORY_INDEX_CHARACTER_LIMIT;
   if (!lineTruncated && !characterTruncated) return trimmed;
   let truncated = lineTruncated ? lines.slice(0, MEMORY_INDEX_LINE_LIMIT).join('\n') : trimmed;
@@ -138,9 +144,32 @@ export function formatMemoryIndexContent(content) {
   }
   const description = characterTruncated && !lineTruncated
     ? `${formatBytes(trimmed.length)} (limit: ${formatBytes(MEMORY_INDEX_CHARACTER_LIMIT)}) — index entries are too long`
-    : lineTruncated && !characterTruncated ? `${lines.length} lines (limit: ${MEMORY_INDEX_LINE_LIMIT})`
-      : `${lines.length} lines and ${formatBytes(trimmed.length)}`;
-  return `${truncated}\n\n> WARNING: MEMORY.md is ${description}. Only part of it was loaded. Keep index entries to one line under ~200 chars; move detail into topic files.`;
+    : lineTruncated && !characterTruncated ? `${lineCount} lines (limit: ${MEMORY_INDEX_LINE_LIMIT})`
+      : `${lineCount} lines and ${formatBytes(trimmed.length)}`;
+  // Upstream v4.0.0: 只说「只加载了一部分」无法判断丢了什么；给出被截断的行数与起始行，
+  // 再带被切掉的第一行预览，模型才能决定是精简索引还是拆分文件。
+  const retainedLines = trimmed[truncated.length] === '\n' ? truncated.split('\n').length : 0;
+  const omittedLine = trimmed.slice(truncated.length + 1).split('\n', 1)[0].trim();
+  const preview = previewOmittedLine(omittedLine);
+  const omittedDescription = retainedLines === 0
+    ? `everything after the first ${truncated.length} characters of line 1 was cut off`
+    : `${lineCount - retainedLines} of ${lineCount} lines were cut off, starting at line ${retainedLines + 1}${preview ? ` ("${preview}")` : ''}`;
+  return `${truncated}\n\n> WARNING: MEMORY.md is ${description}. Only part of it was loaded: ${omittedDescription}. Keep index entries to one line under ~200 chars; move detail into topic files.`;
+}
+/** Upstream v4.0.0 previewOmittedLine: 预览停在词边界，且不切断 UTF-16 代理对。 */
+function previewOmittedLine(line) {
+  if (line.length <= OMITTED_LINE_PREVIEW_MAX_CHARS) return line;
+  const prefix = dropTrailingHighSurrogate(line.slice(0, OMITTED_LINE_PREVIEW_MAX_CHARS - 1));
+  // 切口正好落在空白上时，`\S*` 可为空表示末尾空白本身就是词边界，最后一个完整词仍保留。
+  const wordBoundary = prefix.search(/\s\S*$/u);
+  const words = wordBoundary < 0 ? '' : prefix.slice(0, wordBoundary).trimEnd();
+  return `${words.length > OMITTED_LINE_PREVIEW_MAX_CHARS / 2 ? words : prefix.trimEnd()}${OMITTED_LINE_PREVIEW_ELLIPSIS}`;
+}
+const HIGH_SURROGATE_FIRST = 0xd800;
+const HIGH_SURROGATE_LAST = 0xdbff;
+function dropTrailingHighSurrogate(value) {
+  const code = value.charCodeAt(value.length - 1);
+  return code >= HIGH_SURROGATE_FIRST && code <= HIGH_SURROGATE_LAST ? value.slice(0, -1) : value;
 }
 function formatBytes(value) {
   const kb = value / 1024;
@@ -362,7 +391,7 @@ export function createMemoryStorage(input) {
     loadIndexOnce(options = {}) {
       if (!indexPromise) indexPromise = (async () => {
         const readState = createReadState();
-        const filePath = path.join(rootDir, 'MEMORY.md');
+        const filePath = path.join(rootDir, MEMORY_INDEX_FILE_NAME);
         let raw = ''; let indexError;
         try { raw = (await store.read(filePath, { ...options, readState })).content; }
         catch (error) {
@@ -454,7 +483,7 @@ async function listMemoryFiles(rootDir, { query = '', signal, recursive = true }
       try {
         await validatePath(rootDir, filePath);
         const stat = await lstat(filePath);
-        results.push({ name: relative.split(path.sep).join('/'), filename: relative.split(path.sep).join('/'), filePath, kind: entry.name === 'MEMORY.md' ? 'index' : 'item', size: stat.size, sizeBytes: stat.size, updatedAt: stat.mtimeMs, mtimeMs: stat.mtimeMs });
+        results.push({ name: relative.split(path.sep).join('/'), filename: relative.split(path.sep).join('/'), filePath, kind: entry.name === MEMORY_INDEX_FILE_NAME ? 'index' : 'item', size: stat.size, sizeBytes: stat.size, updatedAt: stat.mtimeMs, mtimeMs: stat.mtimeMs });
       } catch (error) { if (!isMissing(error) && error.code !== 'INVALID_PATH') throw error; }
     }
   }

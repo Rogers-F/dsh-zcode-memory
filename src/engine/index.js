@@ -6,7 +6,7 @@
  */
 import { buildMemoryExtractionPrompt } from '../prompts.js';
 import { createMemoryExtractionScheduler } from './extraction.js';
-import { runMemoryAgentLoop } from './agent-loop.js';
+import { createMemoryAgentRequest, runMemoryAgentLoop } from './agent-loop.js';
 import { captureMemorySnapshot, throwIfAborted } from './common.js';
 import { createMemoryRecall } from './recall.js';
 import { createMemoryDream } from './dream.js';
@@ -16,6 +16,7 @@ export * from './agent-loop.js';
 export * from './tool-policy.js';
 export * from './recall.js';
 export * from './dream.js';
+export * from './retrieval-branch.js';
 export { captureMemorySnapshot, auxiliaryModelOptions } from './common.js';
 export const EXTRACTION_MAX_TURNS = 5;
 
@@ -30,7 +31,7 @@ export const EXTRACTION_MAX_TURNS = 5;
  * optional canonical assistantMessage preserves native replay metadata. Calls are real tools,
  * not a JSON extraction protocol. An uncooperative provider's late result is fenced before execution.
  */
-export function createMemoryEngine({ storage, model, executor, executeTool = executor, readState = new Map(), now = Date.now, onError = () => {}, ...defaults }) {
+export function createMemoryEngine({ storage, model, executor, executeTool = executor, readState = new Map(), now = Date.now, onError = () => {}, onDrained, ...defaults }) {
   if (!storage) throw new TypeError('storage Adapter is required');
   let closed = false;
   const report = error => { try { onError(error); } catch {} };
@@ -47,14 +48,15 @@ export function createMemoryEngine({ storage, model, executor, executeTool = exe
       const prompt = buildMemoryExtractionPrompt({ manifest, messageCount });
       const request = snapshot.prepareRequest ? await snapshot.prepareRequest(prompt, snapshot) : { messages: [...snapshot.messages, { role: 'user', content: prompt }], tools: snapshot.tools, toolSearchEnabled: false };
       throwIfAborted(abortSignal);
-      await runMemoryAgentLoop({ ...snapshot, request, rootDir: snapshot.memoryRoot, maxTurns: EXTRACTION_MAX_TURNS, abortSignal });
+      const { entries, renderRequest } = createMemoryAgentRequest(request);
+      await runMemoryAgentLoop({ ...snapshot, entries, renderRequest, rootDir: snapshot.memoryRoot, maxTurns: EXTRACTION_MAX_TURNS, abortSignal, readState: snapshot.readState ?? readState });
       return 'success';
     } catch (error) {
       if (abortSignal.aborted || error?.name === 'AbortError') return 'aborted';
       report(error);
       return 'error';
     }
-  }, { onError: report });
+  }, { onError: report, onDrained });
   return {
     schedule(snapshot) {
       if (closed) return;

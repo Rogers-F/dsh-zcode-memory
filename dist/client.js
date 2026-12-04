@@ -291,7 +291,7 @@ var MemoryModel = class {
 // src/client/markdown.js
 var import_react = require("react");
 
-// node_modules/marked/lib/marked.esm.js
+// node_modules/.pnpm/marked@16.4.2/node_modules/marked/lib/marked.esm.js
 function L() {
   return { async: false, breaks: false, extensions: null, gfm: true, hooks: null, pedantic: false, renderer: null, silent: false, tokenizer: null, walkTokens: null };
 }

@@ -31,7 +31,7 @@ export function createDshMemoryModel({ctx,session,config,toolHistory=session.too
       signal?.throwIfAborted();
       if (isClosed()) throw new DOMException('Memory session closed','AbortError');
       if (request.responseJsonSchema) {
-        throw new Error('DSH 0.2.1 has no public native structured-output contract; dormant semantic selector cannot be enabled through this Adapter.');
+        throw new Error('DSH 0.2.2-rc.5 has no public native structured-output contract; dormant semantic selector cannot be enabled through this Adapter.');
       }
       const prepared = await ctx.llm.prepareCall(config, signal, (controls, info) => {
         const next={...controls};
@@ -76,6 +76,8 @@ export function sourceMessages(messages, tools) {
     id:message.id,
     role:message.role,
     synthetic:message.role==='user'&&message.source?.kind!=='user',
+    // 上游 v4.0.0 按 semantics.kind/uiVisibility 识别隐藏提醒记录；DSH 用 source.kind 表达同一件事。
+    ...(typeof message.source?.kind==='string'?{sourceKind:message.source.kind}:{}),
     parts: textBlocks(message.content).flatMap(block=> {
       if(block.type==='text') return [{type:'text',text:block.text}];
       if(block.type==='tool-call') {

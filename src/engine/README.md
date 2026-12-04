@@ -1,6 +1,21 @@
 # Memory engine Interface and source parity
 
-This deep module has no DSH imports. The host Adapter owns session enablement, eligible root/fork selection, initial workspace identity, active-branch capture and successful-turn events. It passes a frozen request snapshot into [`createMemoryEngine`](<index.js>). Normal extraction never uses a JSON extraction protocol: every provider response is followed by real, restricted tool execution.
+Ported against **ZCode v4.0.0** (`a4b44451`). This deep module has no DSH imports. The host Adapter owns session enablement, eligible root/fork selection, initial workspace identity, active-branch capture and successful-turn events. It passes a frozen request snapshot into [`createMemoryEngine`](<index.js>). Normal extraction never uses a JSON extraction protocol: every provider response is followed by real, restricted tool execution.
+
+## v4.0.0 alignment
+
+| Upstream change | Port location |
+|---|---|
+| `countMessagesAfterCursor` + `isConversationMessage`: hidden reminder records no longer inflate `~N messages` | [`extraction.js`](<extraction.js>) |
+| `onDrained` scheduler callback | [`extraction.js`](<extraction.js>), [`index.js`](<index.js>) |
+| `runMemoryAgentLoop` entries/`renderRequest`/`executeToolCalls` shape, in-place denial and missing-result fill | [`agent-loop.js`](<agent-loop.js>) |
+| `toolBatchModelEntries` | [`agent-loop.js`](<agent-loop.js>) |
+| Index truncation warning names the cut lines and previews the omitted line | [`../storage.js`](<../storage.js>) |
+| `MEMORY_INDEX_FILE_NAME` | [`../storage.js`](<../storage.js>) |
+| `project-memory-retrieval-branch.ts` gets its own owner | [`retrieval-branch.js`](<retrieval-branch.js>) |
+| Memory section prompt punctuation (`—` → `,` / `:`) | [`../prompts.js`](<../prompts.js>) |
+
+One documented divergence: upstream v4.0.0 moved the Edit-before-Read fence into the main tool executor. DSH's memory loop owns an isolated `readState`, so the fence lives in [`executeToolBatch`](<agent-loop.js>) — still after dispatch, so Dream's `filesTouched` keeps counting rejected write attempts exactly as upstream does.
 
 ## Interface
 
@@ -17,6 +32,7 @@ engine.schedule({
   memoryRoot, workingDirectory, workspaceRoot,
   projectMessages, // optional per-request capability/media-budget projection
   prepareRequest,  // optional (prompt,snapshot) => {messages,tools,toolSearchEnabled}
+  executeToolCalls, // optional (calls,{abortSignal,readState}) => results[]; overrides per-call executeTool batching
   isReadOnlyShell, isContainedShellRemoval, collectShellRemovalPaths,
 });
 await engine.drain();
@@ -29,6 +45,7 @@ engine.shutdown();
 - `executeTool` returns `{success, modelContent?, output?, error?:{message}}`. It must use the supplied isolated `readState`, preserve original call IDs and **check cancellation immediately before each side effect**. The engine cannot undo an effect from an Adapter that ignores its abort signal. Late model responses are fenced before any tool execution or next request.
 - Each model request gets a request-local media projection. Host-provided `projectMessages` must implement the host's model capability and budget policy. This seam intentionally does not import ZCode's provider media stack.
 - PowerShell text is never interpreted by the POSIX parser. Its explicit trusted host classifiers govern virtual read-only commands and narrow root-contained deletion. Without those classifiers PowerShell is denied. The source POSIX parser and complete readonly policy are ported unchanged under [`shell`](<shell/bash-semantics.js>).
+- The loop is upstream v4.0.0's `runMemoryAgentLoop`: each turn renders a request from the accumulated `entries` (`renderRequest`), executes only policy-allowed calls as one batch, then writes each `tool_result` back in the call's declared order. Denied calls and calls the executor never answered get an in-place error result, so every `tool_use` has a matching `tool_result`. `createMemoryAgentRequest({messages,tools})` builds the `{base,entries,renderRequest}` triple from a prepared request.
 - Calls in one tool batch execute in parallel; all complete before the next model request. Tools returned by model request 5 (extraction) or 50 (Dream) still execute. There is no sixth/fifty-first request.
 - Background errors invoke `onError` without escaping into foreground conversation turns.
 
@@ -55,6 +72,7 @@ There is **no automatic Dream trigger**. The explicit call preserves 24-hour con
 ## Source behavior that is easy to misstate
 
 1. Extraction counts words by whitespace; an ordinary unspaced Chinese sentence counts as one and is skipped. This is source behavior, not a localization improvement.
+1b. Since v4.0.0 the `~N messages` count excludes hidden reminder records (DSH: user messages whose `source.kind` is `runtime-context` or `agent-instructions`) while still counting interrupt markers. 3.16.1 counted both, which overstated the window.
 2. A direct Write/Edit tool part skips extraction even when that tool attempt failed. The source does not inspect tool success.
 3. Dream `filesTouched` records policy-permitted mutation attempts, including executor errors. It is **not** a count of confirmed committed writes.
 4. Semantic recall preserves duplicate filenames and selection order. Filtering happens before its five-item slice.
@@ -65,4 +83,4 @@ There is **no automatic Dream trigger**. The explicit call preserves 24-hour con
 
 ## Verification
 
-[`engine-extraction.test.js`](<../../test/engine-extraction.test.js>), [`engine-policy-loop.test.js`](<../../test/engine-policy-loop.test.js>), [`engine-recall.test.js`](<../../test/engine-recall.test.js>) and [`engine-dream.test.js`](<../../test/engine-dream.test.js>) use Node's built-in test runner and isolated files under the task-owned test prefix. They cover real Write → Read → Edit and recall → Edit operations, actual PID locks and recovery, cancellation/late responses, scheduler cursor/coalescing, full provider catalogs, final-turn execution, source shell policy, source prompts and dormant branches. They do not install the plugin, change a profile, or start an alternate DSH server.
+[`engine-extraction.test.js`](<../../test/engine-extraction.test.js>), [`engine-policy-loop.test.js`](<../../test/engine-policy-loop.test.js>), [`engine-recall.test.js`](<../../test/engine-recall.test.js>), [`engine-dream.test.js`](<../../test/engine-dream.test.js>) and [`engine-alignment.test.js`](<../../test/engine-alignment.test.js>) use Node's built-in test runner and isolated files under the task-owned test prefix. They cover real Write → Read → Edit and recall → Edit operations, actual PID locks and recovery, cancellation/late responses, scheduler cursor/coalescing, full provider catalogs, final-turn execution, source shell policy, source prompts and dormant branches. They do not install the plugin, change a profile, or start an alternate DSH server.

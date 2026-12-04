@@ -1,18 +1,20 @@
 {
   "schemaVersion": 1,
   "upstream": "ZCode local source snapshot",
-  "upstreamVersion": "3.16.1",
-  "gitRevision": null,
-  "revisionNote": "The supplied source snapshot has no .git metadata; exact file SHA256 values identify the source, not an inferred commit.",
+  "upstreamVersion": "4.0.0",
+  "gitRevision": "a4b44451",
+  "revisionNote": "Vendored from zai-org/ZCode tag v4.0.0 (commit a4b44451, \"chore: sync ZCode source v4.0.0\"). SHA256 values identify the exact vendored bytes, including line endings.",
   "upstreamLicense": "Apache-2.0",
   "copyright": "Copyright 2026 Z.AI Co., Ltd",
-  "note": "SHA256 hashes are of exact upstream bytes, including line endings. Original assets are unmodified; src/storage.js and src/prompts.js are prominently marked modified.",
+  "note": "SHA256 hashes are of exact upstream bytes from zai-org/ZCode v4.0.0, including line endings. Original assets are unmodified; src/storage.js and src/prompts.js are prominently marked modified.",
   "adaptations": [
     "TypeScript to ESM JavaScript",
     "DSH .dsh custom-agent scope roots instead of .zcode",
     "Index file data is background context, never elevated instructions",
     "Stable bounded reads and strict case/symlink/path protections for all memory IO",
-    "Explicit cancellation guards and isolated read-before-write state"
+    "Explicit cancellation guards and isolated read-before-write state",
+    "v4.0.0: hidden reminder records carry source.kind instead of semantics.kind/uiVisibility",
+    "v4.0.0: the Edit-before-Read fence lives in executeToolBatch (dispatch boundary), not the main executor"
   ],
   "files": [
     {
@@ -24,14 +26,14 @@
     },
     {
       "source": "NOTICE.md",
-      "sha256": "6bd5e85b48a192ce100a9e5e0636e3a90d3f6e1ac1c4fe74369e13bd79bb4c45",
+      "sha256": "c946abfb46cf3920fefeb756c526620201a3ce29bf84953b540763605b33d9ea",
       "copiedTo": "assets/upstream/NOTICE.md",
       "license": "Apache-2.0",
       "modified": false
     },
     {
       "source": "package.json",
-      "sha256": "5478869d5c059fd7bff95c6388b908df899473a7d337dbe9a4c86a9758d366d5",
+      "sha256": "fd92975dad5c18e2018871b4868195eeb2704a1e2f106302c24c9a59017c94a3",
       "copiedTo": "assets/upstream/package.json",
       "license": "Apache-2.0",
       "modified": false
@@ -45,7 +47,7 @@
     },
     {
       "source": "apps/zcode-cli/packages/core/src/memory/index-content.ts",
-      "sha256": "09397af14b35c25822e901c44dc702c927b94b75c072a6f5cd595b7d9e9f4e71",
+      "sha256": "a07eda6543e6fef4170040ecbb6171907e156075758d19d9e50aae492f87667a",
       "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/src/memory/index-content.ts",
       "license": "Apache-2.0",
       "modified": false
@@ -66,7 +68,7 @@
     },
     {
       "source": "apps/zcode-cli/packages/core/src/memory/extraction.ts",
-      "sha256": "834b5639cbd1e90f2104bd9c61e9598835e9ecfc8953338529480837a09ff041",
+      "sha256": "35ba099328a3f646fc7c72e3ec00b367880dd360eaef0d832b64d3083bcd35b6",
       "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/src/memory/extraction.ts",
       "license": "Apache-2.0",
       "modified": false
@@ -115,14 +117,14 @@
     },
     {
       "source": "apps/zcode-cli/packages/core/src/context/sections/memory.ts",
-      "sha256": "719683a853fb1956884c86dbedb56b8dee6f246e3ce7343109a5d50383929209",
+      "sha256": "61634d05f5108f424d17a8c6c89899ca730bb53594521fbeb95150d96721d9e8",
       "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/src/context/sections/memory.ts",
       "license": "Apache-2.0",
       "modified": false
     },
     {
       "source": "apps/zcode-cli/packages/core/src/tool/read-file-state.ts",
-      "sha256": "7fd0f0515ce77c639403528ce860a0733586506e90555ff913964089e4b21bdb",
+      "sha256": "4c7cebe975290d3718f762974c42aace09cde1bd08e0c225a7e3fd2f858ec284",
       "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/src/tool/read-file-state.ts",
       "license": "Apache-2.0",
       "modified": false
@@ -136,28 +138,28 @@
     },
     {
       "source": "apps/zcode-cli/packages/core/src/tool/handlers/read.ts",
-      "sha256": "fc594b2eb93a06235361b56e2c2521e7f29afda473095659119cfd0bf99e3702",
+      "sha256": "63793a179a233dc7de540d4e9135d50eee24bfc752353da66e120b45123b4f9b",
       "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/src/tool/handlers/read.ts",
       "license": "Apache-2.0",
       "modified": false
     },
     {
       "source": "apps/zcode-cli/packages/core/src/tool/handlers/edit.ts",
-      "sha256": "400b05f6f952c2a5f33937bc2c76aceae16d67a6995f0a151ed371dc12dceea6",
+      "sha256": "6f17a4e7d09c34b587ee485945e414d288b3d9b10b5b6877e35668b5421f8388",
       "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/src/tool/handlers/edit.ts",
       "license": "Apache-2.0",
       "modified": false
     },
     {
       "source": "apps/zcode-cli/packages/core/src/runtime/methods/context.ts",
-      "sha256": "bf5e58b0799a510fcfac79667920159088121ba9d2a788a8889211fec0327def",
+      "sha256": "b5a9603c495c26953705c07ab67f7a251d7bc315a254f179729b12472d43beb5",
       "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/src/runtime/methods/context.ts",
       "license": "Apache-2.0",
       "modified": false
     },
     {
       "source": "apps/zcode-cli/packages/core/src/runtime/helpers/project-memory-dream.ts",
-      "sha256": "bafdc766bb5d1008a4cb7ef2a51bd51fe0f78a927d4315c3af265ae3876e109b",
+      "sha256": "bb2723beb4ea04022203bcecc71a8b187d17512208f8d415a5a67787ac746b5c",
       "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/src/runtime/helpers/project-memory-dream.ts",
       "license": "Apache-2.0",
       "modified": false
@@ -178,21 +180,21 @@
     },
     {
       "source": "apps/zcode-cli/packages/core/tests/fixtures/memory/main-memory-default-index.md",
-      "sha256": "d025ec6dbf760e52ee45e8c5d7d43674120d3429224a32ce6e22afb208ba1026",
+      "sha256": "743eb0b6382669bccbef28117dee46c27d47167dd513d3886385e0de01c6ca11",
       "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/tests/fixtures/memory/main-memory-default-index.md",
       "license": "Apache-2.0",
       "modified": false
     },
     {
       "source": "apps/zcode-cli/packages/core/tests/fixtures/memory/main-memory-semantic-recall.md",
-      "sha256": "9eff2fccabc6f069fa53e71b074f23b406f65922ee649e5fbe0b4d9ba642eb71",
+      "sha256": "2be4d6cf0641e63a7622ef44246393d9aa80a2d48d5fe7206b472a9c4d0206ee",
       "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/tests/fixtures/memory/main-memory-semantic-recall.md",
       "license": "Apache-2.0",
       "modified": false
     },
     {
       "source": "apps/zcode-cli/packages/core/tests/fixtures/memory/main-memory-index.md",
-      "sha256": "68a2ab5fe46d4facbe7ea7d4412c41eb5295176c73c4d53cd3c1dd1dc5a3b3b6",
+      "sha256": "aea4325095fc4c43097f05da9d3f4f2dbf9c6a71517777df3401ab3621c8d361",
       "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/tests/fixtures/memory/main-memory-index.md",
       "license": "Apache-2.0",
       "modified": false
@@ -215,6 +217,41 @@
       "source": "apps/zcode-cli/packages/core/tests/fixtures/memory/memory-update.md",
       "sha256": "48e98a0d451c68c29036613b556acf6cf8662a542e462dbb51a31cbf689b2940",
       "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/tests/fixtures/memory/memory-update.md",
+      "license": "Apache-2.0",
+      "modified": false
+    },
+    {
+      "source": "apps/zcode-cli/packages/contracts/src/interfaces/shared.ts",
+      "sha256": "ee0d38449163c7941b5c2ed7264f8398ce4de31a0692c6866f960260d86e27e0",
+      "copiedTo": "assets/upstream/apps/zcode-cli/packages/contracts/src/interfaces/shared.ts",
+      "license": "Apache-2.0",
+      "modified": false
+    },
+    {
+      "source": "apps/zcode-cli/packages/core/src/memory/memory-agent-loop.ts",
+      "sha256": "02b9fb46fee722d6f61c08df95001587e9f3f861370e9d2dbf225e3093a6ea32",
+      "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/src/memory/memory-agent-loop.ts",
+      "license": "Apache-2.0",
+      "modified": false
+    },
+    {
+      "source": "apps/zcode-cli/packages/core/src/memory/project-memory-retrieval-branch.ts",
+      "sha256": "daabcbaed6d283021ace2d6241504cbc76209e33e8b489c96ad0e5f3f0131d32",
+      "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/src/memory/project-memory-retrieval-branch.ts",
+      "license": "Apache-2.0",
+      "modified": false
+    },
+    {
+      "source": "apps/zcode-cli/packages/core/src/memory/recall/index.ts",
+      "sha256": "785e98eddee3711f118b5c0b96deb389dfcd2b3ff49db5f2eb3607d146bb1c5e",
+      "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/src/memory/recall/index.ts",
+      "license": "Apache-2.0",
+      "modified": false
+    },
+    {
+      "source": "apps/zcode-cli/packages/core/src/memory/recall/types.ts",
+      "sha256": "f39489d922b228fca729cb0f14caf5941837f672a5013ee48e3e2ac0508f8dfc",
+      "copiedTo": "assets/upstream/apps/zcode-cli/packages/core/src/memory/recall/types.ts",
       "license": "Apache-2.0",
       "modified": false
     }
