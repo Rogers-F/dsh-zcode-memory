@@ -4,7 +4,31 @@
 
 **这是行为移植，不是两个宿主的二进制或模型输出完全相同保证。** 已知差异见下方。安装和升级请通过DSH插件页操作。Apache-2.0，独立项目，非 Z.ai/DeepSeek 官方插件。
 
-## 0.2.1 本地工作区记忆修复
+## 0.3.0 源码对照与干净工作区验收
+
+先用 `/memory-status` 查**这个聊天**的开关和当前库里实际有几个事实文件（索引单独算，不显示私有绝对路径）；插件启用不代表已打开的旧聊天会自动生效。使用 `/memory-skip <正文>` 只跳过一次成功回合后的自动提取；使用 `/memory-bench <正文>` 等这一轮处理完再返回。记住没有命令前缀的自然偏好仍走普通提取。`settled` 表示处理完毕，不表示一定有文件。
+
+真实 DSH 受管 worktree 可复用源项目记忆，旧目录里已有记忆时不自动合并。可信管理员还可以在插件 Host 配置中提供精确绑定（下列绝对路径为示例，不能直接替换用户配置）：
+
+```yaml
+proseMode: zcode                  # 上游空白三词规则；默认 enhanced-zh 保留已有中文增强
+projectMemoryBindings:
+  /absolute/source: { workspaceIdentity: my-project }
+  /absolute/managed-copy: { projectDirectory: /absolute/source }
+agentMemoryProfiles:
+  reviewer: |-
+    ---
+    name: reviewer
+    description: Review project conventions
+    memory: project
+    tools: [Read]
+    disallowedTools: [Write]
+    ---
+```
+
+这些声明**不扩大宿主权限**，不会自动从项目读取 agent 文件。只需本地记忆时不必添加绑定。`zcode` 只控制正文门槛，不是全产品“严格模式”。详见[逐项对照、测试与未支持项](<PARITY.md>)。
+
+## 0.2.1 本地工作区记忆修复（历史基线）
 
 本版验收的是本地工作区记忆：主聊天结束后能后台保存，旧聊天不必关闭，新聊天能从磁盘找到事实；工具没有完整读到记忆时不能据此覆盖丢掉尾部；压缩成功后主会话重新读取索引。真实 DSH 集成验收使用隔离用户目录和脚本模型，不调用真实账户，不代表模型会自动保存每句话。
 
@@ -124,7 +148,7 @@ $DSH_HOME/zcode-memory/memories/projects/<slug>-<sha256前16位>/memory/
 | project | `<workspace>/.dsh/agent-memory/<agent-key>/` |
 | local | `<workspace>/.dsh/agent-memory-local/<agent-key>/` |
 
-自定义agent获得完整Persistent Agent Memory提示词和自己的索引；不与主项目库混用。DSH的显式工具禁用/权限守卫仍优先，不为了记忆偷偷恢复被禁用的工具。headless任务若只想读既有记忆而不自动提取，可将`extractionEnabled`设为false；本插件没有仿造ZCode CLI的`--memory-bench`开关。
+自定义agent获得完整Persistent Agent Memory提示词和自己的索引；不与主项目库混用。DSH的显式工具禁用/权限守卫仍优先，不为了记忆偷偷恢复被禁用的工具。原生 headless 一次性任务不自动提取；宿主可使用插件 bench 入口，DSH 命令行没有新增 `--memory-bench` 参数。
 
 ## 默认关闭的能力不是遗失功能
 
@@ -140,7 +164,7 @@ $DSH_HOME/zcode-memory/memories/projects/<slug>-<sha256前16位>/memory/
 5. 截断的semantic recall被标记partial，不能凭不完整内容覆盖整个文件；源代码存在较宽松行为，本插件没有复制这个数据丢失风险。
 6. 源中将索引包装成可覆盖默认行为的文案未照搬，索引按DSH背景上下文接入；完整上游文本仍保存在来源素材中供对照。
 7. 工具名称按DSH的read/write/edit/pwsh适配；模型请求协议、custom scope的`.dsh`目录与原宿主不同。0.1.4 起本地设置页沿用 ZCode 的文件列表布局；没有 v4 桌面的远端设备开关，开关状态文字、错误重试和页内只读预览也与上游不同。没有承诺模型每次作出同一记忆判断。
-8. 后台请求、usage、工具调用与结果作为可忽略plugin审计事件写入原DSH会话日志，避免不可重建的隐藏模型输入；这会增加本地会话日志体积。
+8. 0.3.0 不再向主会话重复写入提取请求、正文、用量和回执，已有旧日志不改动。本会话后台请求、响应、工具调用与失败计数可在 Host controller.inspect(sessionId).activity 查看。
 
 ## 开发和验收
 
@@ -154,7 +178,7 @@ pnpm test:integration
 
 默认测试入口会递归包含storage/prompts子目录，不只运行顶层文件。integration使用已安装Electron的Node模式加载真实DSH包，临时HOME/DSH_HOME与本地scripted provider隔离，不读真实凭据、不请求真实模型、不打开替代GUI服务器。非默认安装位置可设置`DSH_INTEGRATION_ELECTRON`和`DSH_INTEGRATION_ROOT`。
 
-0.2.1 本次验收：macOS，DSH 0.2.2-rc.5 / Electron 44.7.0 / Node 24.21.0，157 项单元与组件测试、40 项隔离宿主集成测试全部通过。用受控模型说「我喜欢用蓝色画图。」，第一个聊天不关闭，第二个聊天从索引找到笔记并实际读取「蓝色」；还验证了原生工具截断时旧笔记末行保留、成功压缩才刷新、压缩失败/取消保留旧索引。没有联网测模型判断，也没有改真实用户设置。
+0.2.1 历史验收：macOS，DSH 0.2.2-rc.5 / Electron 44.7.0 / Node 24.21.0，157 项单元与组件测试、40 项隔离宿主集成测试全部通过。用受控模型说「我喜欢用蓝色画图。」，第一个聊天不关闭，第二个聊天从索引找到笔记并实际读取「蓝色」；还验证了原生工具截断时旧笔记末行保留、成功压缩才刷新、压缩失败/取消保留旧索引。没有联网测模型判断，也没有改真实用户设置。
 
 ## 卸载
 

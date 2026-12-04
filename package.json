@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-zcode-memory",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "ZCode v4.0.0-style workspace memory for DSH: Markdown facts, frozen index, restricted background extraction, recall, consolidation and local viewer.",
   "type": "module",
   "license": "Apache-2.0",
@@ -16,6 +16,7 @@
     "dist",
     "assets",
     "README.md",
+    "PARITY.md",
     "LICENSE",
     "NOTICE.md",
     "UPSTREAM-NOTICE.md",

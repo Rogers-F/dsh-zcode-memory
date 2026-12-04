@@ -665,7 +665,8 @@ export function projectPersistentAgentMemoryTools(definitions, memory) {
   if (memory?.enabled !== true || memory.use === false || !memory.storageRoot) return definitions;
   const activeAgents = definitions.activeAgents.map(profile => {
     if (!profile.memory || profile.tools === undefined) return profile;
-    const tools = [...new Set([...profile.tools, 'Write', 'Edit'])];
+    const tools = [...profile.tools];
+    for (const name of ['Write', 'Edit']) if (!tools.includes(name)) tools.push(name);
     return tools.length === profile.tools.length ? profile : { ...profile, tools };
   });
   return activeAgents.every((profile, index) => profile === definitions.activeAgents[index]) ? definitions : { ...definitions, activeAgents };

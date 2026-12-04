@@ -22,6 +22,7 @@ Object.assign(env, {
   ELECTRON_RUN_AS_NODE: '1',
   DSH_INTEGRATION_ROOT: installed,
   DSH_INTEGRATION_TEMP: root,
+  ...(process.env.DSH_INTEGRATION_CLEAN_PAIR ? {DSH_INTEGRATION_CLEAN_PAIR: path.resolve(process.env.DSH_INTEGRATION_CLEAN_PAIR)} : {}),
   ...(plugin ? { DSH_INTEGRATION_PLUGIN: plugin } : {}),
   DSH_HOME: path.join(home, '.dsh'),
   DSH_AGENTS_HOME: path.join(home, '.agents'),

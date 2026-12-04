@@ -1,6 +1,6 @@
 // DSH Adapter for the ZCode Memory model seam. Apache-2.0; new adaptation, 2026.
 import { BlockAssembler, createMessage, createUserMessage, createSystemMessage, createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm';
-import { appendPluginRecord } from '@deepseek-ai/dsh-session';
+import { noteMemoryActivity } from './diagnostics.js';
 
 const textBlocks = value => typeof value === 'string' ? [{ type: 'text', text: value }] : (value ?? []);
 export function toDshMessage(message, route) {
@@ -17,12 +17,7 @@ export function toDshMessage(message, route) {
   return createUserMessage({content:blocks,source:{kind:'zcode-memory-extraction'}});
 }
 
-export function recordMemoryEvent(session, kind, data) {
-  // This is durable audit data only; it does NOT enter foreground model history.
-  return appendPluginRecord(session, `plugin:dsh-zcode-memory/${kind}`, JSON.parse(JSON.stringify(data)));
-}
-
-export function createDshMemoryModel({ctx,session,config,toolHistory=session.toolHistory?.(),isClosed=()=>false,operation='extraction'}) {
+export function createDshMemoryModel({ctx,session,config,toolHistory=session.toolHistory?.(),isClosed=()=>false}) {
   const route = {provider:config.provider,model:config.model};
   return {
     properties:{supportsJsonSchemaOutput:false,inputFormat:['text','image']},
@@ -48,7 +43,7 @@ export function createDshMemoryModel({ctx,session,config,toolHistory=session.too
         const {semanticName,inputSchema,normalizeInput,sideEffectScope,...wire}=tool;
         return {...wire,description:wire.description??'',parameters:wire.parameters??inputSchema??{type:'object'}};
       });
-      recordMemoryEvent(session,'request',{operation,config:prepared.config,messages,tools,...(toolHistory?{toolHistory}:{})});
+      noteMemoryActivity(session,'request');
       const accumulator=new BlockAssembler();
       for await (const chunk of prepared.stream({...prepared.config,messages,...(tools.length?{tools}:{}),...(toolHistory?{toolHistory}:{}),signal})) {
         signal?.throwIfAborted();
@@ -59,7 +54,7 @@ export function createDshMemoryModel({ctx,session,config,toolHistory=session.too
       if (accumulator.finish.kind==='error') throw Object.assign(new Error(accumulator.finish.failure?.message??'Memory model failed'),{code:accumulator.finish.failure?.code});
       if (accumulator.finish.kind==='aborted') throw new DOMException('Memory model aborted','AbortError');
       const blocks=accumulator.blocks();
-      recordMemoryEvent(session,'response',{operation,content:blocks,usage:accumulator.usage??null,finish:accumulator.finish});
+      noteMemoryActivity(session,'response');
       return {
         assistantMessage:accumulator.message({...route,...(accumulator.replayState?{replayState:accumulator.replayState}:{})}),
         text:blocks.filter(x=>x.type==='text').map(x=>x.text).join(''),
@@ -80,16 +75,19 @@ export function hasSegmentedProse(text) {
   return false;
 }
 
-export function sourceMessages(messages, tools) {
+export function sourceMessages(messages, tools, { proseMode = 'enhanced-zh' } = {}) {
   const aliases = new Map(tools.map(t=>[t.name,t.semanticName??t.name]));
-  return messages.filter(m=>m.role!=='system'&&m.role!=='developer').map(message=>({
+  // ZCode's durable conversation stores only user/assistant records; tool results
+  // belong to assistant parts. Keep DSH's separate tool-role messages on the
+  // provider replay path, but do not count them again in the extraction window.
+  return messages.filter(m=>m.role==='user'||m.role==='assistant').map(message=>({
     id:message.id,
     role:message.role,
     synthetic:message.role==='user'&&message.source?.kind!=='user',
     // 上游 v4.0.0 按 semantics.kind/uiVisibility 识别隐藏提醒记录；DSH 用 source.kind 表达同一件事。
     ...(typeof message.source?.kind==='string'?{sourceKind:message.source.kind}:{}),
     parts: textBlocks(message.content).flatMap(block=> {
-      if(block.type==='text') return [{type:'text',text:block.text,...(message.role==='user' && message.source?.kind==='user' && hasSegmentedProse(block.text)?{hasSegmentedProse:true}:{})}];
+      if(block.type==='text') return [{type:'text',text:block.text,...(proseMode === 'enhanced-zh' && message.role==='user' && message.source?.kind==='user' && hasSegmentedProse(block.text)?{hasSegmentedProse:true}:{})}];
       if(block.type==='tool-call') {
         let input;try{input=typeof block.arguments==='string'?JSON.parse(block.arguments):block.arguments;}catch{input={};}
         return [{type:'tool',tool:aliases.get(block.name)??block.name,state:{input}}];

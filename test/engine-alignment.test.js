@@ -26,6 +26,14 @@ test('v4.0.0 messageCount ignores hidden reminder records but still counts inter
   assert.deepEqual(evaluateMemoryExtraction(snapshotOf([human, reminder, instructions]), 'human'), { decision: 'skip', reason: 'no-user-prose', messageCount: 0 });
 });
 
+test('DSH announcements do not inflate the extraction window; a literal reminder and a turn trigger still count', () => {
+  const internal=['time-context','skill-catalog','zcode-memory-index','zcode-memory-index-cleared','zcode-memory-update']
+    .map(kind=>msg(kind,'user','only model context',{sourceKind:kind,synthetic:true}));
+  const actual=msg('human','user','<system-reminder> three real words',{sourceKind:'user'});
+  const trigger=msg('continue','user','continue work now',{sourceKind:'goal-continuation',synthetic:true});
+  assert.deepEqual(evaluateMemoryExtraction(snapshotOf([...internal,actual,trigger])),{decision:'run',messageCount:2});
+});
+
 test('v4.0.0 onDrained fires once per drain even when execute throws', async () => {
   const drained = deferred(); let calls = 0;
   const scheduler = createMemoryExtractionScheduler(async () => { calls++; throw new Error('provider blew up'); }, { onError: () => {}, onDrained: () => drained.resolve() });

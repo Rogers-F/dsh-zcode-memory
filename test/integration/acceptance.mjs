@@ -11,6 +11,9 @@ import './plugin-activation.mjs';
 import './rpc-carrier.mjs';
 import './memory-roundtrip.mjs';
 import './compact-index.mjs';
+import './turn-policy.mjs';
+import './identity.mjs';
+import './clean-projects.mjs';
 
 const fact = '---\nname: concise\ndescription: Preferred explanation style\nmetadata:\n  type: user\n---\nThe user prefers concise explanations with worked examples.\n';
 const pointer = '- [Explanation preference](concise.md) — concise explanations with examples\n';

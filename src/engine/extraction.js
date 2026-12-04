@@ -14,7 +14,9 @@ const parts = message => message.parts ?? (typeof message.content === 'string' ?
  * 数字比实际对话大。这里按 DSH 的 source.kind 判定隐藏提醒记录（运行时上下文、指令权威记录），
  * 中断标记仍按普通 user 文本计入（DSH 暂无该 source，保留上游的逃生口）。
  */
-const HIDDEN_REMINDER_SOURCE_KINDS = Object.freeze(['runtime-context', 'agent-instructions', 'agent-instructions-update']);
+// These are DSH model-context announcements, not independent conversation turns.
+// Do not exclude all synthetic records: continuations and interrupts can own a turn.
+const HIDDEN_REMINDER_SOURCE_KINDS = Object.freeze(['runtime-context', 'agent-instructions', 'agent-instructions-update', 'skill-catalog', 'time-context', 'zcode-memory-index', 'zcode-memory-index-cleared', 'zcode-memory-update']);
 const INTERRUPT_MARKER_SOURCE = 'interrupt-marker';
 function isHiddenReminderMessage(message) {
   const meta = info(message);

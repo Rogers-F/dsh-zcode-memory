@@ -7,9 +7,12 @@ import { join } from 'node:path';
 import { createMemoryStorage,createMemoryCatalog,resolvePersistentAgentMemoryRoot } from './storage.js';
 import { buildMemoryContent,buildPersistentAgentMemoryPrompt,buildProjectMemoryIndexAttachment } from './prompts.js';
 import { createMemoryEngine } from './engine/index.js';
-import { createDshMemoryModel,sourceMessages,semanticToolName,adaptPromptTools,recordMemoryEvent } from './dsh/model.js';
+import { createDshMemoryModel,sourceMessages,semanticToolName,adaptPromptTools } from './dsh/model.js';
 import { createMemoryToolBridge,parseMemoryShell } from './dsh/tools.js';
 import { installMemoryRoutes } from './dsh/routes.js';
+import { noteMemoryActivity,memoryActivity } from './dsh/diagnostics.js';
+import { installTurnPolicy } from './dsh/turn-policy.js';
+import { resolveProjectMemoryBinding, resolveAgentMemoryBinding, guardAgentMemoryTools } from './dsh/identity.js';
 
 export const name='zcode-memory';
 export const inject=['agents','systemPrompt','tools','llm'];
@@ -17,6 +20,9 @@ export const Config=z.object({
   enabled:z.boolean().default(false).volatile(),
   use:z.boolean().default(true),
   extractionEnabled:z.boolean().default(true),
+  proseMode:z.union(['enhanced-zh','zcode']).default('enhanced-zh'),
+  projectMemoryBindings:z.dict(z.object({projectDirectory:z.string(), workspaceIdentity:z.string()})).default({}),
+  agentMemoryProfiles:z.dict(z.string()).default({}),
   customAgents:z.dict(z.union(['user','project','local'])).default({}),
 });
 const controllers=new WeakMap();
@@ -33,6 +39,7 @@ export async function apply(ctx,config){
   let disposed=false;
   const report=error=>ctx.logger.warn('zcode-memory: %s',error?.message??String(error));
   const getState=agent=>{const state=agent?states.get(agent.session.id):undefined;return state?.agent===agent?state:undefined;};
+  const turnPolicy=installTurnPolicy(ctx,{getState,createUserMessage});
   const localHost=()=>{
     const fs=ctx.get('fs');
     return !fs||typeof fs.processPathFromHostPath==='function'&&fs.processPathFromHostPath(storageRoot)!==undefined;
@@ -105,8 +112,8 @@ export async function apply(ctx,config){
     // rc.5 stores delegated origin and direct creator in the immutable header.
     // Legacy ordinary forks can have parentSession but are *not* subagents.
     const parent=header.parentSession?states.get(header.parentSession):undefined;
-    const agentKey=Object.hasOwn(config.customAgents??{},agent.id)?agent.id:header.agentPreset;
-    const customScope=agentKey&&Object.hasOwn(config.customAgents??{},agentKey)?config.customAgents[agentKey]:undefined;
+    const binding=resolveAgentMemoryBinding({agent,config});
+    const {key:agentKey,scope:customScope}=binding;
     const isChild=header.origin==='subagent';
     // Inherit the feature switch, not the parent's role eligibility. An ordinary
     // child gets no root library but may itself create a custom-memory child.
@@ -116,13 +123,22 @@ export async function apply(ctx,config){
     const lifecycle=new AbortController();
     const initSignal=signal?AbortSignal.any([signal,lifecycle.signal]):lifecycle.signal;
     const state={agent,enabled,featureEnabled:wanted,closed:false,lifecycle,workspaceRoot,customScope,isChild,readState:new Map(),disposers:[],pendingIndex:null,indexSeq:null,refresh:null,extractionEnabled:config.extractionEnabled!==false};
+    state.diagnostics=[...binding.diagnostics];
+    for(const diagnostic of state.diagnostics) report(new Error(diagnostic.message));
     states.set(agent.session.id,state);allStates.add(state);
     clearPriorIndex(agent);
     if(!enabled)return;
     const rootDir=customScope?await canonicalizeWatchPath(resolvePersistentAgentMemoryRoot({agentName:agentKey,scope:customScope,storageRoot,workspaceRoot})):undefined;
     if(state.closed||disposed)return;
     signal?.throwIfAborted();
-    const storage=createMemoryStorage({storageRoot,workspacePath:workspaceRoot,sessionId:agent.session.id,...(rootDir?{rootDir}:{})});
+    const project=customScope?{workspacePath:workspaceRoot,source:'agent-profile',diagnostics:[]}:await resolveProjectMemoryBinding({ctx,agent,config,storageRoot,signal:initSignal});
+    if(state.closed||disposed)return;
+    initSignal.throwIfAborted();
+    state.bindingSource=project.source;
+    state.diagnostics.push(...project.diagnostics);
+    for(const diagnostic of project.diagnostics)report(new Error(diagnostic.message));
+    if(customScope)state.disposers.push(guardAgentMemoryTools(agent,binding.deniedTools,binding.allowedTools));
+    const storage=createMemoryStorage({storageRoot,workspacePath:project.workspacePath,workspaceIdentity:project.workspaceIdentity,sessionId:agent.session.id,...(rootDir?{rootDir}:{})});
     state.storage=storage;
     try{await storage.ensure({signal:initSignal});}catch(error){if(!state.closed)report(error);}
     if(state.closed||disposed)return;
@@ -140,7 +156,7 @@ export async function apply(ctx,config){
     if(!customScope&&index.content)state.pendingIndex=indexMessage(state,index);
     state.engine=createMemoryEngine({storage,readState:state.readState,onError(error){
       report(error);
-      if(!state.closed)try{recordMemoryEvent(agent.session,'failure',{message:error?.message??String(error),code:error?.code??null});}catch{}
+      if(!state.closed)noteMemoryActivity(agent.session,'failure');
     }});
     // Agent scope disposal and plugin disposal share the same idempotent shutdown.
     state.disposers.push(agent.ctx.effect(()=>()=>closeState(state),'zcode-memory lifecycle'));
@@ -180,12 +196,12 @@ export async function apply(ctx,config){
     if(event.type==='user/message'&&state.pendingIndex?.id===event.data.id){state.indexSeq=event.seq;state.pendingIndex=null;}
     if(event.surfaceOp?.op==='replace'||event.type.startsWith('compaction/'))state.engine.resetRecall();
     if(event.type==='compaction/end'&&event.data.error===undefined&&!state.customScope&&!state.isChild)stageRefresh(state);
-    if(event.type!=='turn/end'||event.data.reason?.kind!=='completed'||state.customScope||state.isChild||!state.extractionEnabled)return;
+    if(event.type!=='turn/end'||event.data.reason?.kind!=='completed'||state.customScope||state.isChild||!state.extractionEnabled||turnPolicy.shouldSkip(state.agent,event.data.turn))return;
     const header=session.requestHeader();
     if(!header?.config?.provider||!header.config.model)return;
     const messages=session.deriveMessages();
     const tools=(header.tools??[]).map(tool=>({...tool,semanticName:semanticToolName(tool.name),inputSchema:tool.parameters}));
-    const durableMessages=sourceMessages(messages,tools);
+    const durableMessages=sourceMessages(messages,tools,{proseMode:config.proseMode});
     const boundaryMessageId=durableMessages.at(-1)?.id;
     if(!boundaryMessageId)return;
     const workingDirectory=ctx.get('workingDirectory')?.get(session)??state.workspaceRoot;
@@ -195,9 +211,9 @@ export async function apply(ctx,config){
       model:createDshMemoryModel({ctx,session,config:header.config,isClosed:()=>state.closed||disposed}),
       executeTool:async(call,options)=>{
         options.abortSignal?.throwIfAborted();
-        recordMemoryEvent(session,'tool-call',{name:call.name,input:call.input});
+        noteMemoryActivity(session,'tool-call');
         const result=await bridge.execute(state.agent,call,{...options,workingDirectory});
-        if(!state.closed)recordMemoryEvent(session,'tool-result',{name:call.name,...result});
+        if(!state.closed)noteMemoryActivity(session,'tool-result',result.success===false);
         return result;
       },
       prepareRequest:(prompt,snapshot)=>({messages:[...snapshot.messages,{role:'user',content:adaptPromptTools(prompt,snapshot.tools)}],tools:snapshot.tools}),
@@ -212,8 +228,10 @@ export async function apply(ctx,config){
   ctx.on('agent/disposed',({agent})=>closeState(getState(agent)));
   ctx.on('session/disposed',session=>{const state=states.get(session.id);if(state?.agent.session===session)closeState(state);});
   const controller={
+    runMemoryPrompt:turnPolicy.runMemoryPrompt,
+    drainSession:turnPolicy.drainSession,
     async drain(){await Promise.allSettled([...initializing]);await Promise.all([...deferred]);await Promise.all([...allStates].map(s=>s.engine?.drain()));},
-    inspect(sessionId){const s=states.get(sessionId);return s?{enabled:s.enabled,closed:s.closed,rootDir:s.storage?.rootDir,customScope:s.customScope,cursor:s.engine?.getCursor(),pending:s.engine?.hasPendingWork()??false}:undefined;},
+    inspect(sessionId){const s=states.get(sessionId);return s?{enabled:s.enabled,closed:s.closed,rootDir:s.storage?.rootDir,bindingSource:s.bindingSource,activity:memoryActivity(s.agent.session),diagnostics:s.diagnostics?.map(d=>({...d}))??[],customScope:s.customScope,cursor:s.engine?.getCursor(),pending:s.engine?.hasPendingWork()??false}:undefined;},
     getSettings:()=>({enabled:isEnabled(),local:localHost(),sessionScoped:true,branch:'default-index'}),
     async setEnabled(enabled){
       if(typeof enabled!=='boolean')throw Object.assign(new Error('enabled must be boolean'),{code:'INVALID_SETTINGS'});

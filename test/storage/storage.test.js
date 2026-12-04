@@ -82,6 +82,8 @@ test('custom explicit tools projection keeps profiles without memory unchanged',
   const result = projectPersistentAgentMemoryTools(definitions, { enabled: true, storageRoot: '/p' });
   assert.equal(result.activeAgents[0], ordinary);
   assert.deepEqual(result.activeAgents[1].tools, ['Read', 'Write', 'Edit']);
+  const repeated = { activeAgents: [{ memory: 'project',tools: ['Grep','Grep','Grep'] }] };
+  assert.deepEqual(projectPersistentAgentMemoryTools(repeated,{enabled:true,storageRoot:'/p'}).activeAgents[0].tools,['Grep','Grep','Grep','Write','Edit']);
   assert.equal(projectPersistentAgentMemoryTools(result, { enabled: true, storageRoot: '/p' }), result);
 });
 
