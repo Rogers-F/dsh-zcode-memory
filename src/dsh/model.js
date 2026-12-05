@@ -1,6 +1,7 @@
 // DSH Adapter for the ZCode Memory model seam. Apache-2.0; new adaptation, 2026.
 import { BlockAssembler, createMessage, createUserMessage, createSystemMessage, createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm';
 import { noteMemoryActivity } from './diagnostics.js';
+import { resolveContainedMemoryFilePath } from '../storage.js';
 
 const textBlocks = value => typeof value === 'string' ? [{ type: 'text', text: value }] : (value ?? []);
 export function toDshMessage(message, route) {
@@ -75,7 +76,26 @@ export function hasSegmentedProse(text) {
   return false;
 }
 
-export function sourceMessages(messages, tools, { proseMode = 'zcode' } = {}) {
+// Correlate host dispatch starts with the *foreground message that owned the call*.
+// Keep only message ids: no program parsing, note text, or duplicate model messages.
+export function foregroundPtcWrites(rootDir,workspaceRoot){
+  const messages=new Set(),started=new Set();let owner,cwd=workspaceRoot;
+  return {messages,observe({type,data}){
+    if(type==='working-directory/change'){cwd=data.cwd;return;}
+    if(type==='assistant/message'){
+      started.clear();const calls=data.message.content.filter(b=>b.type==='tool-call'&&b.name==='run_code');
+      owner=calls.length?{turn:data.turn,step:data.step,id:data.message.id,calls:new Set(calls.map(b=>b.id))}:null;return;
+    }
+    if(!owner)return;
+    if(type==='step/end'||type==='turn/end'){owner=null;started.clear();return;}
+    if(type==='tool/call'&&data.turn===owner.turn&&data.step===owner.step&&data.name==='run_code'&&owner.calls.has(data.callId))started.add(data.callId);
+    if(type==='tool/result')started.delete(data.message.callId);
+    if(type==='tool/ptc-dispatch-start'&&data.rootCallId===data.parentCallId&&started.has(data.rootCallId)&&['write','edit'].includes(data.name)
+      &&resolveContainedMemoryFilePath({rootDir,workspaceRoot,workingDirectory:cwd,filePath:data.arguments?.file_path}))messages.add(owner.id);
+  }};
+}
+
+export function sourceMessages(messages, tools, { proseMode = 'zcode', ptcWrites } = {}) {
   const aliases = new Map(tools.map(t=>[t.name,t.semanticName??t.name]));
   // ZCode's durable conversation stores only user/assistant records; tool results
   // belong to assistant parts. Keep DSH's separate tool-role messages on the
@@ -83,6 +103,7 @@ export function sourceMessages(messages, tools, { proseMode = 'zcode' } = {}) {
   return messages.filter(m=>m.role==='user'||m.role==='assistant').map(message=>({
     id:message.id,
     role:message.role,
+    ...(message.role==='assistant'&&ptcWrites?.has(message.id)?{attemptedPtcMemoryWrite:true}:{}),
     synthetic:message.role==='user'&&message.source?.kind!=='user',
     // 上游 v4.0.0 按 semantics.kind/uiVisibility 识别隐藏提醒记录；DSH 用 source.kind 表达同一件事。
     ...(typeof message.source?.kind==='string'?{sourceKind:message.source.kind}:{}),

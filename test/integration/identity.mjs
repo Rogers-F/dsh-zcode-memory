@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir,realpath,writeFile,readFile,stat,unlink } from 'node:fs/promises';
+import { mkdir,realpath,writeFile,readFile,stat,unlink,symlink } from 'node:fs/promises';
 import { createHarness,pluginEntry } from './runtime.mjs';
 
 const {default: Worktrees}=await import('@deepseek-ai/dsh-experimental-worktree');
@@ -95,6 +95,42 @@ test('real Host resolves enrolled project agent file into DSH-only storage and i
   } finally {await h.close();}
 });
 
+
+test('registered child names use exactly spelled bank directories',async t=>{
+  const h=await createHarness();try{
+    const cwd=await realpath(h.workspace),decl=path.join(cwd,'.zcode','agents');await mkdir(decl,{recursive:true});
+    for(const [file,name] of [['upper.md','Reviewer'],['lower.md','reviewer']])
+      await writeFile(path.join(decl,file),`---\nname: ${name}\ndescription: Spelling fixture\nmemory: local\ndisallowedTools: [Write, Edit]\n---\n`);
+    const {controller}=await h.memory({enabled:true,agentDirectoryDiscovery:{projects:{[cwd]:['local']}}});
+    const parent=await h.agent({meta:{cwd}}),child=agentPreset=>h.agent({meta:{cwd,origin:'subagent',agentPreset,parentSession:parent.id}});
+    const upper=controller.inspect((await child('Reviewer')).id);assert.equal(upper.enabled,true);
+    const lowerPath=path.join(path.dirname(upper.rootDir),'reviewer');
+    const aliased=await stat(lowerPath).then(()=>true,e=>{assert.equal(e.code,'ENOENT');return false;});
+    t.diagnostic(aliased?'Case-insensitive fixture: literal mismatch must be refused':'Case-sensitive fixture: distinct banks must remain usable');
+    const lower=await child('reviewer'),state=controller.inspect(lower.id);
+    if(aliased){
+      assert.equal(state.enabled,false);assert.equal(state.rootDir,undefined);assert.ok(state.diagnostics.some(d=>d.code==='MEMORY_ROOT_UNAVAILABLE'));
+      await h.turn(lower,'Check available tools.');const r=h.model.requests.at(-1);
+      assert.deepEqual(r.tools.map(t=>t.name),['read']);assert.doesNotMatch(JSON.stringify(r.messages),/Persistent Agent Memory/);
+    }else{assert.equal(state.rootDir,lowerPath);assert.notEqual((await stat(lowerPath)).ino,(await stat(upper.rootDir)).ino);}
+    assert.equal(controller.inspect((await child('Reviewer')).id).rootDir,upper.rootDir);
+  }finally{await h.close();}
+});
+
+test('child with a non-plain bank keeps tool restrictions but receives no note path or memory prompt',async()=>{
+  const h=await createHarness();try{
+    const cwd=await realpath(h.workspace),decl=path.join(cwd,'.zcode','agents');await mkdir(decl,{recursive:true});
+    await writeFile(path.join(decl,'reviewer.md'),'---\nname: reviewer\ndescription: Test child\nmemory: local\ntools: [Read]\ndisallowedTools: [Write, Edit]\n---\n');
+    const own=path.join(cwd,'.dsh','agent-memory-local');await mkdir(own,{recursive:true});
+    const empty=path.join(own,'empty-fixture');await mkdir(empty);await symlink(empty,path.join(own,'reviewer'),process.platform==='win32'?'junction':'dir');
+    const {controller}=await h.memory({enabled:true,agentDirectoryDiscovery:{projects:{[cwd]:['local']}}});
+    const parent=await h.agent({meta:{cwd}}),child=await h.agent({meta:{cwd,origin:'subagent',agentPreset:'reviewer',parentSession:parent.id}});
+    const state=controller.inspect(child.id);assert.equal(state.enabled,false);assert.equal(state.rootDir,undefined);
+    assert.ok(state.diagnostics.some(d=>d.code==='MEMORY_ROOT_UNAVAILABLE'));
+    await h.turn(child,'Check the available file tools.');const request=h.model.requests.at(-1);
+    assert.deepEqual(request.tools.map(t=>t.name),['read']);assert.doesNotMatch(JSON.stringify(request.messages),/Persistent Agent Memory/);
+  }finally{await h.close();}
+});
 
 test('rc.5 directory enrollment refreshes new children only, honors inherited restrictions and revocation without fallback',async()=>{
   const h=await createHarness();try{

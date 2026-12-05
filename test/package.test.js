@@ -21,8 +21,11 @@ test('bundle is explicitly default-off and contains licenses and public client e
   assert.equal(patch[0].insert[0].config.enabled,false);
   assert.equal(patch[0].insert[0].name,pkg.name);
   assert.equal(pkg.engines.dsh,'0.2.2-rc.5');
-  assert.equal(pkg.version,'0.4.0');
+  assert.equal(pkg.version,'0.5.0');
   for(const name of ['@deepseek-ai/dsh-agent','@deepseek-ai/dsh-llm','@deepseek-ai/dsh-tools','@deepseek-ai/dsh-home-paths','@deepseek-ai/dsh-session']) assert.equal(pkg.peerDependencies[name],'0.2.2-rc.5',name);
+  for(const name of ['@deepseek-ai/dsh-tool-fs','@deepseek-ai/dsh-scope']) {
+    assert.equal(pkg.peerDependencies[name],pkg.engines.dsh);assert.equal(pkg.peerDependenciesMeta[name].optional,true);
+  }
   assert.equal(pkg.scripts.postinstall,undefined);
   for(const file of ['LICENSE','UPSTREAM-NOTICE.md','NOTICE.md','assets/licenses/marked-LICENSE.md'])assert.ok((await readFile(new URL(file,root),'utf8')).length>100);
 });

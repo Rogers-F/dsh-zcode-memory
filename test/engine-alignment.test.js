@@ -89,6 +89,24 @@ test('v0.2.0 loop denies Edit before Read through the dispatch boundary, keeping
   assert.match(toolResults[0].content, /Read it first before editing/u);
 });
 
+test('PTC memory does not run a mixed unauthorized batch or retry an ambiguous write', async()=>{
+  const {createMemoryAgentRequest,runMemoryAgentLoop}=await import('../src/engine/index.js');
+  const {model}=await import('./engine-helpers.js');
+  const write=id=>({id,name:'Write',input:{file_path:join(memoryRoot,'fact.md'),content:'fixture'}});
+  for(const [calls,expected] of [
+    [[write('a'),{id:'b',name:'run_code',input:{code:'untrusted'}}],[]],
+    [[write('a'),write('a')],[]],
+    [[write('a'),write('b')],['a']],
+  ]){
+    const seen=[];let requests=0;
+    await assert.rejects(runMemoryAgentLoop({...createMemoryAgentRequest({messages:[],tools}),strictPtc:true,
+      rootDir:memoryRoot,workingDirectory:workspace,workspaceRoot:workspace,maxTurns:3,
+      model:model(async()=>{requests++;return {toolCalls:calls};}),executeTool:async c=>{seen.push(c.id);return {success:false};},
+    }));
+    assert.equal(requests,1);assert.deepEqual(seen,expected);
+  }
+});
+
 test('Read then Edit in one model batch observes the settled read, preserves declaration order, and does not start a later read early',async()=>{
   const {executeToolBatch}=await import('../src/engine/agent-loop.js');
   const file=join(memoryRoot,'series.md'),gate=deferred(),started=deferred(),track=[];

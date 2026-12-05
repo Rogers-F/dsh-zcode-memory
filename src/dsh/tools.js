@@ -2,7 +2,10 @@
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
-import { memoryFileRelativePath } from '../storage.js';
+import { memoryFileRelativePath,resolveSafeMemoryFilePath } from '../storage.js';
+import { nativeFileBinding } from './ptc-bindings.js';
+import { fileReceipts } from './ptc-file.js';
+import { createPtcMemory, memorySurface } from './ptc-memory.js';
 
 /** Deliberately finite PowerShell subset, interpreted as data; never executes shell code. */
 export function parseMemoryShell(command, {rootDir,workingDirectory}) {
@@ -46,8 +49,9 @@ function stageObservation(raw, window, args) {
 }
 
 const pathKey = p => process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p);
-export function createMemoryToolBridge({ctx,getState,onTool=()=>{}}) {
-  const background=new Map();
+export function createMemoryToolBridge({ctx,getState,onTool=()=>{},binding=nativeFileBinding}) {
+  const background=new Map(),files=fileReceipts(ctx);
+  const ptcMemory=createPtcMemory(ctx,getState);
   const observations=new WeakMap();
   // The execute waterfall precedes post-execute redaction/denial. Grant authority
   // only after the final model-visible content has survived those later policies.
@@ -61,7 +65,9 @@ export function createMemoryToolBridge({ctx,getState,onTool=()=>{}}) {
     readState.set(pathKey(record.path),record);
   });
   const detachExecute=ctx.on('tools/execute',async(exec,next)=>{
-    const bg=background.get(exec.callId);
+    const tracked=ptcMemory.isTracked(exec);
+    if(tracked && exec.parent===undefined)return ptcMemory.outer(exec,next);
+    const bg=tracked?ptcMemory.nested(exec):background.get(exec.callId);
     const state=getState(exec.agent);
     if(!state?.enabled||state.closed||!state.storage){
       if(bg)return errorResult(Object.assign(new Error('Background memory scope was closed'),{code:'MEMORY_TOOL_DENIED'}));
@@ -74,6 +80,9 @@ export function createMemoryToolBridge({ctx,getState,onTool=()=>{}}) {
     const target=filePath&&memoryFileRelativePath(state.storage.rootDir,filePath)?filePath:undefined;
     const shellTool=exec.name==='pwsh'||exec.name==='bash';
     const shell=shellTool?parseMemoryShell(args.command,{rootDir:state.storage.rootDir,workingDirectory:args.workdir??cwd}):undefined;
+    // Arbitrary foreground programs have no memory-shell adapter. In particular,
+    // never substitute storage.remove for their host shell's permission checks.
+    if(exec.parent!==undefined&&shell)return errorResult(Object.assign(new Error('Virtual memory shell operations are not available inside PTC'),{code:'MEMORY_TOOL_DENIED'}));
     // Fail closed for all background PowerShell; an approved virtual command must never fall through to a real shell.
     if(bg&&exec.name==='pwsh'&&!shell)return errorResult(Object.assign(new Error('Background PowerShell command is outside the supported memory-only subset'),{code:'MEMORY_TOOL_DENIED'}));
     if(bg&&['write','edit','Write','Edit'].includes(exec.name)&&!target)return errorResult(Object.assign(new Error('Background mutations are restricted to the frozen memory root'),{code:'MEMORY_TOOL_DENIED'}));
@@ -85,16 +94,20 @@ export function createMemoryToolBridge({ctx,getState,onTool=()=>{}}) {
     try {
       exec.signal.throwIfAborted();
       if(state.closed)throw new DOMException('Memory session closed','AbortError');
-      const name=exec.name.toLowerCase();
+      const name=exec.name.toLowerCase(), nested=exec.parent!==undefined;
+      const fileTool=target&&['read','write','edit'].includes(name),ptcFile=nested&&fileTool;
       const mutation=name==='write'||name==='edit'||shell?.kind==='remove';
-      const policy=ctx.get('sandboxPolicy')?.resolve({session:exec.agent.session});
-      if(mutation&&policy?.mode==='read-only') throw Object.assign(new Error('Memory writes respect the DSH read-only policy.'),{code:'MEMORY_READ_ONLY'});
+      if(mutation&&!ptcFile&&ctx.get('sandboxPolicy')?.resolve({session:exec.agent.session})?.mode==='read-only') throw Object.assign(new Error('Memory writes respect the DSH read-only policy.'),{code:'MEMORY_READ_ONLY'});
+      const bound=fileTool&&(nested||name==='read')?binding(ctx,exec.name,exec.agent,exec.toolSet):undefined;
+      const stillBound=()=>!state.closed&&getState(exec.agent)===state&&(!bg?.ptc||bg.active())&&binding(ctx,exec.name,exec.agent,exec.toolSet)===bound;
+      if(ptcFile&&(!bound||!resolveSafeMemoryFilePath({filePath:args.file_path,rootDir:state.storage.rootDir,workingDirectory:cwd})))throw new Error('Unconfirmed PTC file binding or memory path');
       let value;
       const options={readState,signal:exec.signal,sessionId:exec.agent.session.id};
       if(target&&name==='read'){
         // Keep the actual DSH reader's configured line/byte caps and policy; do not replace it with a 5MiB dump.
         const canonical=await state.storage.readTarget(target);
         if(pathKey(canonical)!==pathKey(target)){
+          if(nested)throw new Error('PTC memory reads require a canonical note path');
           // Never hand an alias to the native reader. Re-authorize the validated
           // canonical destination with DSH's own executor and inherited tool set.
           const id=`memory-read-${randomUUID()}`;
@@ -109,6 +122,12 @@ export function createMemoryToolBridge({ctx,getState,onTool=()=>{}}) {
             return result;
           }finally{background.delete(id);}
         }
+        // An arbitrary foreground program can discard, transform or never return
+        // this read. Do not attach it to the session (even temporarily).
+        if(nested&&!stillBound())throw new Error('Unconfirmed PTC reader');
+        if(nested&&!bg?.ptc)return next();
+        const host=bound?files.begin(exec,target):undefined;
+        if(nested&&!host)throw new Error('Unconfirmed PTC filesystem');
         const original=await next();
         if(original.isError)return original;
         const window=original.value;
@@ -116,10 +135,18 @@ export function createMemoryToolBridge({ctx,getState,onTool=()=>{}}) {
         if(pathKey(window.path)!==pathKey(target))return original;
         const raw=await state.storage.read(target,{signal:exec.signal});
         const record=stageObservation(raw,window,args);
+        if(host?.seen&&!host.invalid&&stillBound()&&raw.path===target&&isDeepStrictEqual(bound.output.render(args,window),original.content))record.hostRead=host.seen;
+        if(nested&&!record.hostRead)record.isPartialView=true;
         exec.signal.throwIfAborted();
         observations.set(exec.token,{state,record,readState,content:original.content,value:window});
         return original;
       } else if(target&&(name==='write'||name==='edit')) {
+        if(nested){
+          const result=await files.mutate(exec,next,{target,storage:state.storage,readState,key:pathKey(target),stillBound});
+          bg?.recordMutation?.(result);
+          if(!result.isError)onTool(exec,result.value,bg!==undefined);
+          return result;
+        }
         const result=name==='write'?await state.storage.write(target,args.content,options):await state.storage.edit(target,args.old_string,args.new_string,{...options,replaceAll:args.replace_all??false});
         value=name==='write'?{path:result.path,operation:result.operation,before:result.before,after:result.after}:{path:result.path,before:result.before,after:result.after};
       } else if(shell){
@@ -139,12 +166,17 @@ export function createMemoryToolBridge({ctx,getState,onTool=()=>{}}) {
     }catch(error){return errorResult(error);}
   });
   return {
-    detach(){detachResult();detachExecute();},
-    async execute(agent,call,{abortSignal,readState,workingDirectory}){
+    detach(){detachResult();detachExecute();files.dispose();ptcMemory.dispose();},
+    surface(agent,wire,cwd){return memorySurface(ctx,agent,wire,cwd,getState(agent),binding);},
+    async execute(agent,call,{abortSignal,readState,workingDirectory,ptc}){
       abortSignal?.throwIfAborted();
       const state=getState(agent);
       if(!state||state.closed)throw new DOMException('Memory session closed','AbortError');
       const cwd=workingDirectory??state.workspaceRoot;
+      if(ptc){
+        if(ptc.agent!==agent||ptc.state!==state||ptc.workingDirectory!==cwd)throw new Error('Stale PTC memory scope');
+        return ptcMemory.execute(ptc,call.name,call.input,{abortSignal,readState});
+      }
       const input=structuredClone(call.input??{});
       const reject=message=>({success:false,modelContent:`Error: ${message}`,error:{message,code:'MEMORY_TOOL_DENIED'}});
       if(input.run_in_background===true)return reject('Background memory cannot detach shell jobs');

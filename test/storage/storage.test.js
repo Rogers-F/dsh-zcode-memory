@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile, readFile, readdir, stat, utimes, symlink, open, rename } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile, readFile, readdir, stat, utimes, symlink, link, unlink, open, rename } from 'node:fs/promises';
 import { Lexer } from 'marked';
 import { stripTypeScriptTypes } from 'node:module';
 import vm from 'node:vm';
@@ -305,6 +305,26 @@ test('catalog hides empty/nested-only workspaces, exposes top-level files, and r
   await assert.rejects(catalog.readFile(workspace.id, 'top.md'), code('INVALID_PATH'));
   await assert.rejects(catalog.readFile(workspace.id, 'nested/deep.md'), code('INVALID_PATH'));
   await assert.rejects(catalog.readFile(workspace.id, 'nested\\deep.md'), code('INVALID_PATH'));
+});
+
+test('only independently owned notes can be listed or opened by the local viewer', async t => {
+  const {store,storageRoot}=await fixture(t),catalog=createMemoryCatalog({storageRoot});
+  await store.write('plain.md','ordinary note');await store.write('shared.md','local fixture');
+  await link(store.resolve('shared.md'),store.resolve('second.md')); // both names are inside this test bank
+  const [workspace]=await catalog.listWorkspaces();assert.deepEqual(workspace.files.map(f=>f.name),['plain.md']);
+  await assert.rejects(store.readTarget('shared.md'),code('INVALID_PATH'));
+  await assert.rejects(catalog.readFile(workspace.id,'second.md',{nativeTarget:true}),code('INVALID_PATH'));
+  assert.equal((await catalog.readFile(workspace.id,'plain.md',{nativeTarget:true})).content,'ordinary note');
+});
+
+test('host mutation preflight never creates a file or grants a new observation', async t => {
+  const {store}=await fixture(t),readState=new Map(),file=store.resolve('preflight.md');
+  const check=()=>store.checkMutationTarget(file,{operation:'write',readState});
+  assert.deepEqual(await check(),{kind:'absent'});assert.equal(readState.size,0);await assert.rejects(stat(file),code('ENOENT'));
+  await store.write(file,'first');await assert.rejects(check(),code('READ_REQUIRED'));
+  await store.read(file,{readState});assert.deepEqual(await check(),{kind:'present'});
+  await writeFile(file,'second');await assert.rejects(check(),code('FILE_CHANGED'));
+  assert.equal(path.dirname(file),store.rootDir);await unlink(file);await assert.rejects(check(),code('FILE_CHANGED'));
 });
 
 test('symlinked memory files, nested directories and root ancestors are refused', async t => {

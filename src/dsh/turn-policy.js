@@ -14,7 +14,7 @@ function waitFor(promise, signal) {
 }
 
 /** Optional slash commands use the same Host method as a one-shot embedding. */
-export function installTurnPolicy(ctx, { getState, createUserMessage }) {
+export function installTurnPolicy(ctx, { getState, createUserMessage, canWriteMemory = (_agent,tools) => tools.some(t=>['write','edit'].includes(t.name.toLowerCase())) }) {
   const tickets = new Map(); // Exact live Session object; cold resume never inherits transient execution flags.
   const unload = new AbortController();
   function ticketFor(agent) { return tickets.get(agent.session); }
@@ -25,7 +25,7 @@ export function installTurnPolicy(ctx, { getState, createUserMessage }) {
       if(ticket.mode==='prompt')return true;
       // rc.5 PTC-only exposes run_code, not its underlying SDK bindings. Never
       // run arbitrary code or switch executors to obtain missing permissions.
-      if(!agent.session.requestHeader()?.tools?.some(t=>['write','edit'].includes(t.name.toLowerCase()))) {
+      if(!canWriteMemory(agent,agent.session.requestHeader()?.tools??[])) {
         ticket.unsupportedTools=true;return true;
       }
       return false;

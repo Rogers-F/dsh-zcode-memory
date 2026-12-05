@@ -27,7 +27,7 @@ import { isMap, parseDocument, parse as parseYaml } from 'yaml';
  * @typedef {{signal?:AbortSignal,readState?:MemoryReadState,sessionId?:string,
  * offset?:number,limit?:number,replaceAll?:boolean}} MemoryOperationOptions
  * @typedef {{storageRoot?:string,cliStorageRoot?:string,workspacePath?:string,
- * workspaceIdentity?:string,rootDir?:string,sessionId?:string}} MemoryStorageOptions
+ * workspaceIdentity?:string,rootDir?:string,rootAnchor?:string,sessionId?:string}} MemoryStorageOptions
  * @typedef {{filename:string,filePath:string,mtimeMs:number,description?:string,
  * type?:'user'|'feedback'|'project'|'reference'}} MemoryManifestEntry
  */
@@ -207,11 +207,15 @@ function ancestors(directory) {
   let current = root;
   return absolute.slice(root.length).split(path.sep).filter(Boolean).map(segment => current = path.join(current, segment));
 }
-async function plainDirectories(directory, allowMissing = false) {
+async function plainDirectories(directory, allowMissing = false, exactBelow) {
   for (const current of ancestors(directory)) {
     let stat;
     try { stat = await lstat(current); } catch (error) { if (allowMissing && isMissing(error)) return; throw error; }
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw failure('INVALID_PATH', 'Memory directory is not a plain directory');
+    // lstat may accept another spelling on a case-insensitive volume. On a case-sensitive
+    // volume two distinct, exactly spelled directories are both legitimate.
+    if (exactBelow && memoryFileRelativePath(exactBelow,current) && !(await readdir(path.dirname(current))).includes(path.basename(current)))
+      throw failure('INVALID_PATH', 'Memory bank directory spelling does not match');
   }
 }
 function plainDirectoriesSync(directory) {
@@ -220,12 +224,12 @@ function plainDirectoriesSync(directory) {
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw failure('INVALID_PATH', 'Memory directory is not a plain directory');
   }
 }
-async function ensureDirectory(directory, signal) {
+async function ensureDirectory(directory, signal, exactBelow) {
   checkAbort(signal);
-  await plainDirectories(directory, true);
+  await plainDirectories(directory, true, exactBelow);
   checkAbort(signal);
   await mkdir(directory, { recursive: true });
-  await plainDirectories(directory);
+  await plainDirectories(directory, false, exactBelow);
   checkAbort(signal);
 }
 function resolveStorePath(rootDir, filePath, internal = false) {
@@ -235,12 +239,17 @@ function resolveStorePath(rootDir, filePath, internal = false) {
   if (!(internal ? relative === DREAM_LOCK_FILE : validMemoryRelative(relative))) throw failure('INVALID_PATH', 'Only contained lowercase .md memory files are allowed');
   return target;
 }
+// A link count greater than one means the file has another name whose bank we cannot verify.
+const privateFile=stat=>stat.isFile() && Number(stat.nlink)===1;
 // Resolve only the last path component, and only to an ordinary note inside this bank.
 async function runtimeReadTarget(rootDir, filePath) {
   const target=resolveStorePath(rootDir,filePath);
   await plainDirectories(path.dirname(target));
   const info=await lstat(target).catch(e=>{if(isMissing(e))throw failure('FILE_NOT_FOUND','Memory file was not found',e);throw e;});
-  if(!info.isSymbolicLink())return target;
+  if(!info.isSymbolicLink()){
+    if(!privateFile(info))throw failure('INVALID_PATH','Memory notes must be ordinary files with a single link');
+    return target;
+  }
   const file=path.basename(target);
   const exact=(await readdir(path.dirname(target))).filter(n=>n.toLowerCase()===file.toLowerCase());
   if(exact.length!==1||exact[0]!==file)throw failure('INVALID_PATH','Memory alias casing is ambiguous');
@@ -264,7 +273,7 @@ async function validatePath(rootDir, target, { allowMissing = false } = {}) {
     }
     current = path.join(current, part);
     const stat = await lstat(current);
-    if (stat.isSymbolicLink() || (current !== target && !stat.isDirectory()) || (current === target && !stat.isFile())) throw failure('INVALID_PATH', 'Memory path must not contain symlinks or special files');
+    if (current === target ? !privateFile(stat) : !stat.isDirectory() || stat.isSymbolicLink()) throw failure('INVALID_PATH', 'Expected plain directories and a single-link memory file');
   }
   const rootReal = await realpath(rootDir);
   const targetReal = await realpath(target);
@@ -281,7 +290,7 @@ function validateCommitPath(rootDir, target) {
     current = path.join(current, part);
     if (!aliases.length) { if (current === target) return undefined; throw failure('INVALID_PATH', 'Memory parent disappeared'); }
     const stat = lstatSync(current, { bigint: true });
-    if (stat.isSymbolicLink() || current !== target && !stat.isDirectory() || current === target && !stat.isFile()) throw failure('INVALID_PATH', 'Memory path changed to a link or special file');
+    if (current === target ? !privateFile(stat) : !stat.isDirectory() || stat.isSymbolicLink()) throw failure('INVALID_PATH', 'Memory path changed before commit');
     if (current === target) return stat;
   }
 }
@@ -300,7 +309,7 @@ export async function readMemoryFileFromStableHandle({ rootDir, filePath, signal
     const opened = await handle.stat({ bigint: true });
     await validatePath(rootDir, filePath);
     const after = await lstat(filePath, { bigint: true });
-    if (!opened.isFile() || !sameSnapshot(before, opened) || !sameSnapshot(opened, after)) throw failure('FILE_CHANGED', 'Memory file changed during read');
+    if (!privateFile(opened) || !sameSnapshot(before, opened) || !sameSnapshot(opened, after)) throw failure('FILE_CHANGED', 'Memory file changed during read');
     if(!manifestHead && opened.size>BigInt(maxBytes))throw failure('FILE_TOO_LARGE',`Memory text exceeds the ${maxBytes}-byte operation limit`);
     // Bound each syscall and allocation; do not preallocate a stat-sized buffer.
     const buffer=Buffer.alloc(Math.min(64*1024,Number(opened.size)+1));
@@ -320,7 +329,7 @@ export async function readMemoryFileFromStableHandle({ rootDir, filePath, signal
     const final = await handle.stat({ bigint: true });
     await validatePath(rootDir, filePath);
     const finalPath = await lstat(filePath, { bigint: true });
-    if (!sameSnapshot(opened, final) || !sameSnapshot(final, finalPath)) throw failure('FILE_CHANGED', 'Memory file changed during read');
+    if (!privateFile(final) || !privateFile(finalPath) || !sameSnapshot(opened, final) || !sameSnapshot(final, finalPath)) throw failure('FILE_CHANGED', 'Memory file changed during read');
     if(!manifestHead&&length!==Number(opened.size))throw failure('FILE_CHANGED','File length changed during read');
     checkAbort(signal);
     pieces.push(decoder.decode());
@@ -392,16 +401,32 @@ async function atomicCommit(rootDir, target, content, expected, signal) {
 /** Root is immutable; pass a freshly cloned readState to each background run. */
 export function createMemoryStorage(input) {
   const rootDir = path.resolve(input.rootDir ?? resolveProjectMemoryRoot(input));
+  const exactBelow=input.rootAnchor;
+  if(exactBelow&&!memoryFileRelativePath(exactBelow,rootDir))throw failure('INVALID_PATH','Memory bank must be below its trusted anchor');
+  const checkRoot=()=>exactBelow?plainDirectories(rootDir,false,exactBelow):undefined;
   let indexPromise;
   const store = {
     rootDir,
     memoryRoot: rootDir,
     createReadState,
-    ensure: ({ signal } = {}) => ensureDirectory(rootDir, signal),
+    ensure: ({ signal } = {}) => ensureDirectory(rootDir, signal, exactBelow),
     resolve(filePath) { return resolveStorePath(rootDir, filePath); },
-    readTarget:filePath=>runtimeReadTarget(rootDir,filePath),
+    async readTarget(filePath){await checkRoot();return runtimeReadTarget(rootDir,filePath);},
+    // Preflight only. The real host binding still owns the atomic mutation and its version intent.
+    async checkMutationTarget(filePath,{signal,readState,operation}) {
+      checkAbort(signal);
+      if(operation!=='write'&&operation!=='edit')throw failure('INVALID_PATH','Expected a memory file mutation');
+      const target=resolveStorePath(rootDir,filePath);await checkRoot();
+      await validatePath(rootDir,target,{allowMissing:operation==='write'});
+      const current=await optionalRead(rootDir,target,signal,RUNTIME_TEXT_MAX_BYTES);
+      checkAbort(signal);
+      if(current){requireRead(readState,current);return {kind:'present'};}
+      if(readState?.has(stateKey(target)))throw failure('FILE_CHANGED','Observed memory file disappeared');
+      if(operation==='edit')throw failure('FILE_NOT_FOUND','Memory file was not found');
+      return {kind:'absent'};
+    },
     async read(filePath, options = {}) {
-      const target=await runtimeReadTarget(rootDir,filePath);
+      const target=await store.readTarget(filePath);
       const { offset, limit, signal, readState } = options;
       if (offset !== undefined && (!Number.isInteger(offset) || offset < 1) || limit !== undefined && (!Number.isInteger(limit) || limit < 1)) throw failure('INVALID_RANGE', 'Read offset/limit must be positive integers');
       const result = await readMemoryFileFromStableHandle({rootDir,filePath:target,signal,maxBytes:RUNTIME_TEXT_MAX_BYTES});
@@ -439,6 +464,7 @@ export function createMemoryStorage(input) {
       const target = resolveStorePath(rootDir, filePath);
       if (typeof content !== 'string') throw new TypeError('Memory content must be a string');
       return serialized(stateKey(target), async () => {
+        await checkRoot();
         checkAbort(options.signal);
         const current=await optionalRead(rootDir,target,options.signal,RUNTIME_TEXT_MAX_BYTES);
         if(current)requireRead(options.readState,current);
@@ -453,6 +479,7 @@ export function createMemoryStorage(input) {
       const target = resolveStorePath(rootDir, filePath);
       if (typeof oldString !== 'string' || !oldString || typeof newString !== 'string') throw failure('INVALID_EDIT', 'Edit requires a nonempty literal old string and a replacement string');
       return serialized(stateKey(target), async () => {
+        await checkRoot();
         checkAbort(options.signal);
         const current=await readMemoryFileFromStableHandle({rootDir,filePath:target,signal:options.signal,maxBytes:RUNTIME_TEXT_MAX_BYTES});
         const prior = requireRead(options.readState, current);
@@ -476,6 +503,7 @@ export function createMemoryStorage(input) {
     remove(filePath, options = {}) {
       const target = resolveStorePath(rootDir, filePath);
       return serialized(stateKey(target), async () => {
+        await checkRoot();
         const current=await readMemoryFileFromStableHandle({rootDir,filePath:target,signal:options.signal,maxBytes:RUNTIME_TEXT_MAX_BYTES});
         const final = validateCommitPath(rootDir, target);
         if (!final || snapshotKey(final) !== current.snapshot) throw failure('FILE_CHANGED', 'Memory changed before removal');
@@ -485,8 +513,8 @@ export function createMemoryStorage(input) {
         return { path: target, removed: true };
       });
     },
-    async list(options = {}) { return listMemoryFiles(rootDir, options); },
-    async manifest(options = {}) { return scanMemoryManifest({ rootDir, ...options }); },
+    async list(options = {}) { await checkRoot();return listMemoryFiles(rootDir, options); },
+    async manifest(options = {}) { await checkRoot();return scanMemoryManifest({ rootDir, ...options }); },
     async readRecalledMemories(options) { return readRecalledMemories({ ...options, storage: store }); },
     readDreamLastConsolidatedAt: () => readDreamLastConsolidatedAt(rootDir),
     acquireDreamLock: (options = {}) => acquireDreamLock({ ...options, memoryRoot: rootDir }),

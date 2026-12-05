@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { createMemoryStorage,createMemoryCatalog,resolvePersistentAgentMemoryRoot } from './storage.js';
 import { buildMemoryContent,buildPersistentAgentMemoryPrompt,buildProjectMemoryIndexAttachment } from './prompts.js';
 import { createMemoryEngine } from './engine/index.js';
-import { createDshMemoryModel,sourceMessages,semanticToolName,adaptPromptTools } from './dsh/model.js';
+import { createDshMemoryModel,sourceMessages,foregroundPtcWrites,semanticToolName,adaptPromptTools } from './dsh/model.js';
 import { createMemoryToolBridge,parseMemoryShell } from './dsh/tools.js';
 import { installMemoryRoutes } from './dsh/routes.js';
 import { noteMemoryActivity,memoryActivity } from './dsh/diagnostics.js';
@@ -34,7 +34,7 @@ export function getController(ctx){return controllers.get(ctx.root??ctx);}
 export async function apply(ctx,config){
   // Cordis volatile fields are holders, not booleans. Existing sessions freeze this value at materialization.
   const isEnabled=()=> (typeof config.enabled?.get==='function'?config.enabled.get():config.enabled)===true;
-  const storageRoot=await canonicalizeWatchPath(join(resolveDshHome(),'zcode-memory'));
+  const homeAnchor=await canonicalizeWatchPath(resolveDshHome()),storageRoot=join(homeAnchor,'zcode-memory');
   const states=new Map();
   const allStates=new Set();
   const initializing=new Set();
@@ -42,7 +42,9 @@ export async function apply(ctx,config){
   let disposed=false;
   const report=error=>ctx.logger.warn('zcode-memory: %s',error?.message??String(error));
   const getState=agent=>{const state=agent?states.get(agent.session.id):undefined;return state?.agent===agent?state:undefined;};
-  const turnPolicy=installTurnPolicy(ctx,{getState,createUserMessage});
+  const turnPolicy=installTurnPolicy(ctx,{getState,createUserMessage,
+    canWriteMemory:(agent,tools)=>bridge.surface(agent,tools,ctx.get('workingDirectory')?.get(agent.session)??getState(agent)?.workspaceRoot).tools.some(t=>['write','edit'].includes(t.name.toLowerCase()))
+  });
   const localHost=()=>{
     const fs=ctx.get('fs');
     return !fs||typeof fs.processPathFromHostPath==='function'&&fs.processPathFromHostPath(storageRoot)!==undefined;
@@ -140,7 +142,9 @@ export async function apply(ctx,config){
       state.disposers.push(guardAgentMemoryTools(agent,binding.deniedTools,binding.allowedTools));
     }
     if(!enabled)return;
-    const rootDir=customScope?await canonicalizeWatchPath(resolvePersistentAgentMemoryRoot({agentName:agentKey,scope:customScope,storageRoot,workspaceRoot})):undefined;
+    // Canonicalize only the host-selected anchor; storage must see every component below it.
+    const rootAnchor=customScope&&customScope!=='user'?await canonicalizeWatchPath(workspaceRoot):homeAnchor;
+    const rootDir=customScope?resolvePersistentAgentMemoryRoot({agentName:agentKey,scope:customScope,storageRoot,workspaceRoot:rootAnchor}):undefined;
     if(state.closed||disposed)return;
     signal?.throwIfAborted();
     const project=customScope?{workspacePath:workspaceRoot,source:'agent-profile',diagnostics:[]}:await resolveProjectMemoryBinding({ctx,agent,config,storageRoot,signal:initSignal});
@@ -149,11 +153,15 @@ export async function apply(ctx,config){
     state.bindingSource=project.source;
     state.diagnostics.push(...project.diagnostics);
     for(const diagnostic of project.diagnostics)report(new Error(diagnostic.message));
-    const storage=createMemoryStorage({storageRoot,workspacePath:project.workspacePath,workspaceIdentity:project.workspaceIdentity,sessionId:agent.session.id,...(rootDir?{rootDir}:{})});
-    state.storage=storage;
-    try{await storage.ensure({signal:initSignal});}catch(error){if(!state.closed)report(error);}
+    const storage=createMemoryStorage({storageRoot,workspacePath:project.workspacePath,workspaceIdentity:project.workspaceIdentity,sessionId:agent.session.id,...(rootDir?{rootDir,rootAnchor}:{})});
+    try{await storage.ensure({signal:initSignal});}catch(error){
+      if(state.closed||disposed)return;
+      initSignal.throwIfAborted();state.enabled=false;
+      state.diagnostics.push({code:'MEMORY_ROOT_UNAVAILABLE',message:'The authorized memory directory is unavailable; this session has no active memory bank.'});
+      report(error);return;
+    }
     if(state.closed||disposed)return;
-    signal?.throwIfAborted();
+    initSignal.throwIfAborted();state.storage=storage;
     let index;
     try{index=await storage.loadIndexOnce({signal:initSignal});}catch(error){if(state.closed||disposed)return;throw error;}
     if(state.closed||disposed)return;
@@ -165,6 +173,10 @@ export async function apply(ctx,config){
     const prompt=customScope?buildPersistentAgentMemoryPrompt({indexContent:index.raw,rootDir:storage.rootDir,scope:customScope}):buildMemoryContent(storage.rootDir,'default-index');
     state.disposers.push(agent.ctx.systemPrompt.section({name:'dsh-zcode-memory:rules',order:420,interpolate:false,text:adaptPromptTools(prompt,tools)}));
     if(!customScope&&index.content)state.pendingIndex=indexMessage(state,index);
+    if(!customScope&&!isChild&&state.extractionEnabled){
+      state.ptcWrites=foregroundPtcWrites(storage.rootDir,workspaceRoot);
+      for(const event of agent.session.log)state.ptcWrites.observe(event);
+    }
     state.engine=createMemoryEngine({storage,readState:state.readState,onError(error){
       report(error);
       if(!state.closed)noteMemoryActivity(agent.session,'failure');
@@ -204,6 +216,7 @@ export async function apply(ctx,config){
   ctx.on('session/event',(session,event)=>{
     const state=states.get(session.id);
     if(!state?.enabled||state.closed||!state.engine||state.agent.session!==session)return;
+    state.ptcWrites?.observe(event);
     if(event.type==='user/message'&&state.pendingIndex?.id===event.data.id){state.indexSeq=event.seq;state.pendingIndex=null;}
     if(event.surfaceOp?.op==='replace'||event.type.startsWith('compaction/'))state.engine.resetRecall();
     if(event.type==='compaction/end'&&event.data.error===undefined&&!state.customScope&&!state.isChild)stageRefresh(state);
@@ -211,23 +224,26 @@ export async function apply(ctx,config){
     const header=session.requestHeader();
     if(!header?.config?.provider||!header.config.model)return;
     const messages=session.deriveMessages();
-    const tools=(header.tools??[]).map(tool=>({...tool,semanticName:semanticToolName(tool.name),inputSchema:tool.parameters}));
-    const durableMessages=sourceMessages(messages,tools,{proseMode:config.proseMode});
+    const workingDirectory=ctx.get('workingDirectory')?.get(session)??state.workspaceRoot;
+    const surface=bridge.surface(state.agent,header.tools??[],workingDirectory);
+    if(!surface.tools.length)return;
+    const tools=surface.tools.map(tool=>({...tool,semanticName:semanticToolName(tool.name),inputSchema:tool.parameters}));
+    const durableMessages=sourceMessages(messages,tools,{proseMode:config.proseMode,ptcWrites:state.ptcWrites?.messages});
     const boundaryMessageId=durableMessages.at(-1)?.id;
     if(!boundaryMessageId)return;
-    const workingDirectory=ctx.get('workingDirectory')?.get(session)??state.workspaceRoot;
     const snapshot={
+      strictPtc:Boolean(surface.ptc),
       boundaryMessageId,durableMessages,messages,tools,readState:new Map(state.readState),
       memoryRoot:state.storage.rootDir,workingDirectory,workspaceRoot:state.workspaceRoot,
       model:createDshMemoryModel({ctx,session,config:header.config,isClosed:()=>state.closed||disposed}),
       executeTool:async(call,options)=>{
         options.abortSignal?.throwIfAborted();
         noteMemoryActivity(session,'tool-call');
-        const result=await bridge.execute(state.agent,call,{...options,workingDirectory});
+        const result=await bridge.execute(state.agent,call,{...options,workingDirectory,ptc:surface.ptc});
         if(!state.closed)noteMemoryActivity(session,'tool-result',result.success===false);
         return result;
       },
-      prepareRequest:(prompt,snapshot)=>({messages:[...snapshot.messages,{role:'user',content:adaptPromptTools(prompt,snapshot.tools)}],tools:snapshot.tools}),
+      prepareRequest:(prompt,snapshot)=>({messages:[...snapshot.messages,{role:'user',content:adaptPromptTools(prompt,snapshot.tools)+(surface.ptc?'\nFor this background memory task, call only the listed file tools directly. Supply ordinary JSON arguments and paths inside the memory directory. Do not generate program code, run_code, shell commands, or a tool outside that list.':'')}],tools:snapshot.tools}),
       isReadOnlyShell:(command,context)=>{const p=parseMemoryShell(command,context);return p!==undefined&&p.kind!=='remove';},
       isContainedShellRemoval:(command,context)=>parseMemoryShell(command,context)?.kind==='remove',
       collectShellRemovalPaths:(command,context)=>{const p=parseMemoryShell(command,context);return p?.kind==='remove'?p.paths:[];},

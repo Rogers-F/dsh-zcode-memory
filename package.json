@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-zcode-memory",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "ZCode v4.0.0-style workspace memory for DSH: Markdown facts, frozen index, restricted background extraction, recall, consolidation and local viewer.",
   "type": "module",
   "license": "Apache-2.0",
@@ -72,6 +72,12 @@
     "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
     "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
     "@deepseek-ai/dsh-home-paths": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-session": "0.2.2-rc.5"
+    "@deepseek-ai/dsh-session": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tool-fs": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-scope": "0.2.2-rc.5"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-tool-fs": { "optional": true },
+    "@deepseek-ai/dsh-scope": { "optional": true }
   }
 }

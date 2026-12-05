@@ -41,6 +41,7 @@ export function evaluateMemoryExtraction(snapshot, cursor) {
   const messageCount = countMessagesAfterCursor(messages, cursor);
   for (const message of after ?? []) {
     if (info(message).role !== 'assistant') continue;
+    if (message.attemptedPtcMemoryWrite) return { decision: 'skip', messageCount, reason: 'direct-memory-write' };
     for (const part of parts(message)) {
       if (part.type !== 'tool' || !['Write', 'Edit'].includes(part.tool)) continue;
       const filePath = part.state?.input?.file_path;

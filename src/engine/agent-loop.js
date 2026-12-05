@@ -55,17 +55,24 @@ export async function runMemoryAgentLoop(input) {
     entries.push(response.assistantMessage !== undefined ? cloneValue(response.assistantMessage) : assistantEntry(response));
     if (calls.length === 0) { turns++; break; }
 
+    if(input.strictPtc && new Set(calls.map(c=>c.id)).size!==calls.length)throw new Error('Duplicate memory operation id; nothing dispatched.');
     const deniedReasons = new Map();
     const executable = [];
     for (const call of calls) {
       const decision = evaluateMemoryAgentToolPolicy({ ...input, tools: rendered.tools, toolCall: call });
-      if (!decision.allowed) { deniedReasons.set(call.id, decision.reason); continue; }
+      if (!decision.allowed) {
+        if(input.strictPtc)throw new Error('Background memory operation was not admitted; not replaying.');
+        deniedReasons.set(call.id, decision.reason); continue;
+      }
       executable.push({ id: call.id, name: call.name, input: call.input });
     }
     throwIfAborted(input.abortSignal);
     const results = executable.length ? await executeCallBatch(input, executable, { abortSignal: input.abortSignal, readState, tools: rendered.tools }) : [];
     throwIfAborted(input.abortSignal);
 
+    if(input.strictPtc && (results.length!==executable.length || results.some((r,i)=>(r?.toolCallId??r?.id)!==executable[i].id||isErrorForToolResult(r)))) {
+      throw new Error('Background memory operation failed or was unconfirmed; not replaying.');
+    }
     const batch = memoryToolBatchEntries(results);
     const executedById = new Map(batch.toolResults.map(entry => [entry.message.toolCallId, entry]));
     // tool result 按 call 的声明顺序；被拒绝的 call 不进入调度，原位写拒绝结果。
@@ -100,9 +107,13 @@ export async function executeToolBatch(input, calls, options = {}) {
     if (semanticToolName(call, catalog) === 'Edit') {
       const args = toolInput(call, catalog);
       const path = resolveSafeMemoryFilePath({ filePath: args?.file_path, rootDir: input.rootDir, workingDirectory: input.workingDirectory, workspaceRoot: input.workspaceRoot });
-      if (!findReadState(shared.readState, path)) return { isError: true, content: EDIT_REQUIRES_READ, toolCallId: call.id, toolName: call.name };
+      if (!findReadState(shared.readState, path)) {
+        if(input.strictPtc)throw new Error(EDIT_REQUIRES_READ);
+        return { isError: true, content: EDIT_REQUIRES_READ, toolCallId: call.id, toolName: call.name };
+      }
     }
     const result = await input.executeTool({ id: call.id, name: call.name, input: call.input }, shared);
+    if(input.strictPtc && (!result||isErrorForToolResult(result)))throw new Error('Background memory operation failed or was unconfirmed; not replaying.');
     if(result==null)return {isError:true,content:MEMORY_AGENT_MISSING_RESULT,toolCallId:call.id,toolName:call.name};
     return { ...result, toolCallId: result.toolCallId ?? result.id ?? call.id, toolName: result.toolName ?? call.name };
   }
