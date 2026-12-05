@@ -8,10 +8,10 @@ const messageText = message => (message?.content ?? []).filter(b => b.type === '
 const observedToolText = request => request.messages.filter(m => m.role === 'tool' && !m.isError).map(messageText).join('\n');
 const lastTurn = a => a.session.log.findLast(e => e.type === 'turn/end')?.data.reason.kind;
 
-test('everyday Chinese preference persists without a save command; a second live chat follows the disk index', async () => {
+test('opt-in enhanced Chinese preference persists without a save command; a second live chat follows the disk index', async () => {
   const h = await createHarness();
   try {
-    const { controller } = await h.memory({ enabled: true });
+    const { controller } = await h.memory({ enabled: true, proseMode: 'enhanced-zh' });
     const a = await h.agent();
     const root = controller.inspect(a.id).rootDir;
     const factPath = path.join(root, 'drawing.md');

@@ -4,6 +4,7 @@
 import path from 'node:path';
 import { lstat, open, opendir, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { parseDocument } from 'yaml';
 import { resolveProjectMemoryRoot } from '../storage.js';
 
@@ -37,7 +38,7 @@ function parseDefinition(text) {
   }
   const denied = values.disallowedTools === undefined ? [] : namesOf(values.disallowedTools);
   const allowed = values.tools === undefined ? undefined : [...new Set([...namesOf(values.tools),...(values.memory ? ['write','edit'] : [])])];
-  return { scope:values.memory, deniedTools:denied, allowedTools:allowed };
+  return { name:values.name.trim(), scope:values.memory, deniedTools:denied, allowedTools:allowed };
 }
 
 export function resolveAgentMemoryBinding({ agent, config = {} }) {
@@ -62,6 +63,88 @@ export function resolveAgentMemoryBinding({ agent, config = {} }) {
       diagnostics: direct && selected?.scope && (direct !== selected.scope || selector!==profileKeys[0]) ? [diagnostic('AGENT_SCOPE_CONFLICT','The existing explicit DSH custom-agent memory binding was retained; the imported binding differs.')] : [] };
   } catch (err) {
     return { key:selector, scope:undefined, deniedTools:[], diagnostics:[diagnostic('INVALID_AGENT_MEMORY_PROFILE', `Skipped agent memory: ${err.message}`)] };
+  }
+}
+
+const PROFILE_BYTES = 64 * 1024;
+
+function sameProfileFile(a,b) {
+  return a.isFile() && b.isFile() && a.nlink === 1n && b.nlink === 1n && a.dev === b.dev &&
+    a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
+}
+
+// The *trusted Host configuration*, not the checkout or the model, selects a
+// basename and fingerprints its exact bytes. No directory-wide content scan,
+// recursive search, personal HOME default, URL, legacy migration or symlink.
+async function readPinnedAgentFile(directory, grant, signal) {
+  signal?.throwIfAborted();
+  if (!abs(directory) || path.basename(directory) !== 'agents' || path.normalize(directory) !== directory)
+    throw new Error('Expected a physical absolute agents directory');
+  const file=grant?.file;
+  if (typeof file !== 'string' || Buffer.byteLength(file)>255 || !/^[^./\\][^/\\]*\.(?:md|markdown)$/iu.test(file) ||
+    /[\x00-\x1f\x7f<>:"|?*]/u.test(file) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(file) || /^memory\.(md|markdown)$/iu.test(file))
+    throw new Error('Expected a single regular agent Markdown basename, not a path or memory file');
+  if (typeof grant.sha256 !== 'string' || !/^[a-f\d]{64}$/iu.test(grant.sha256)) throw new Error('A pinned SHA-256 is required');
+  const target=path.join(directory,file);
+  if (await realpath(directory) !== directory || !(await lstat(directory)).isDirectory()) throw new Error('Refusing an aliased agents directory');
+  if (await realpath(target) !== target) throw new Error('Refusing an aliased definition');
+  const before=await lstat(target,{bigint:true});
+  if (!before.isFile() || before.nlink!==1n || before.size<=0n || before.size>BigInt(PROFILE_BYTES))throw new Error('Expected a regular Markdown file with a single link and at most 64 KiB');
+  const handle=await open(target,constants.O_RDONLY | (constants.O_NOFOLLOW??0) | (constants.O_NONBLOCK??0));
+  try {
+    if (!sameProfileFile(before,await handle.stat({bigint:true})))throw new Error('The agent definition changed during open');
+    const buffer=Buffer.alloc(Number(before.size));
+    let offset=0;
+    while (offset<buffer.length) {
+      signal?.throwIfAborted();
+      const {bytesRead}=await handle.read(buffer,offset,buffer.length-offset,offset);
+      if (!bytesRead)throw new Error('The agent definition changed while reading');
+      offset+=bytesRead;
+    }
+    if (!sameProfileFile(before,await handle.stat({bigint:true})) || !sameProfileFile(before,await lstat(target,{bigint:true})) || await realpath(target)!==target)
+      throw new Error('The agent definition changed while reading');
+    if (createHash('sha256').update(buffer).digest('hex')!==grant.sha256.toLowerCase())throw new Error('The agent definition does not match its approved SHA-256');
+    signal?.throwIfAborted();
+    return parseDefinition(new TextDecoder('utf-8',{fatal:true}).decode(buffer));
+  } finally { await handle.close(); }
+}
+
+// ZCode loads direct files in user <storageRoot>/agents and <workspace>/.zcode/agents,
+// then project declarations shadow same-name user declarations. DSH cannot equate a
+// registered workspace with permission to import profiles. Match only enrolled names
+// at materialization; leave unchanged the storage keys/rights of an existing binding.
+export async function resolveDiscoveredAgentMemoryBinding({agent,config={},signal}) {
+  signal?.throwIfAborted();
+  const previous=resolveAgentMemoryBinding({agent,config});
+  const {origin,agentPreset,cwd}=agent.session.header;
+  const sources=config.agentProfileSources;
+  if (origin!=='subagent' || typeof agentPreset!=='string' || !agentPreset || !sources || !abs(cwd))return previous;
+  const matches=Object.entries(sources.projects??{}).filter(([dir])=>abs(dir)&&equal(dir,cwd));
+  const deniedBinding = message => ({key:previous.key??agentPreset,scope:undefined,deniedTools:[],diagnostics:[...previous.diagnostics,diagnostic('AGENT_PROFILE_FILE_REJECTED',message)]});
+  if(matches.length>1)return deniedBinding('Ambiguous authorized workspace paths; no file-based memory was activated.');
+  const project=matches[0]?.[1];
+  const fromProject=own(project,agentPreset);
+  if(!fromProject&&!own(sources.users,agentPreset))return previous;
+  if(previous.key && !previous.scope)return previous; // Existing disabled/invalid explicit profile must not be revived.
+  const grant=fromProject?project[agentPreset]:sources.users[agentPreset];
+  const directory=fromProject?path.join(cwd,'.zcode','agents'):sources.userDirectory;
+  try {
+    const definition=await readPinnedAgentFile(directory,grant,signal);
+    signal?.throwIfAborted();
+    if (definition.name!==agentPreset)throw new Error('Agent frontmatter name must match the enrolled preset');
+    const scope=previous.scope??definition.scope;
+    const lists=[previous.allowedTools,definition.allowedTools].filter(a=>a!==undefined);
+    const allowedTools=lists.length?lists[0].filter(n=>lists.every(a=>a.includes(n))):undefined;
+    return {key:previous.key??agentPreset,scope,profileSource:fromProject?'project-file':'user-file',
+      deniedTools:[...new Set([...previous.deniedTools,...definition.deniedTools])],allowedTools,
+      diagnostics:previous.scope && definition.scope && previous.scope!==definition.scope
+        ? [...previous.diagnostics,diagnostic('AGENT_SCOPE_CONFLICT','The existing explicit DSH memory scope was retained instead of changing the note directory.')]:previous.diagnostics};
+  } catch (error) {
+    signal?.throwIfAborted();
+    // A changed or missing higher-priority file may have contained a deny rule.
+    // Do not silently load a lower-priority source (or its private notes) instead.
+    const detail=error.code==='ENOENT'?'The approved agent file or its directory is missing.':error.code?'Could not safely read the approved agent file.':error.message;
+    return deniedBinding(`Skipped file-based agent memory: ${detail}`);
   }
 }
 
@@ -209,20 +292,19 @@ export async function resolveProjectMemoryBinding({ ctx, agent, config = {}, sto
     const candidate={ workspacePath:owner, workspaceIdentity, source:explicit?'explicit':'managed-worktree', diagnostics };
     const directory = b => resolveProjectMemoryRoot({storageRoot,...b});
     if(equal(directory(legacy),directory(candidate)))return candidate;
-    // Nonempty private legacy data always wins, whether or not the candidate has
-    // files. No rename, merge, deleting, or quietly hiding the old bank.
-    if(await hasLegacyEntries(directory(legacy))) {
-      diagnostics.push(diagnostic('LEGACY_MEMORY_RETAINED','Retained this workspace’s existing per-path memory; the requested mapping was not applied. No files were moved or merged.'));
-      return legacy;
-    }
-    const possibleLegacy=nested.slice(0,-1);
-    if(workspaceIdentity && !equal(owner,cwd))possibleLegacy.push(owner);
-    for (const source of possibleLegacy) {
-      const ownerLegacy={workspacePath:source,workspaceIdentity:undefined,source:'legacy-source',diagnostics};
-      if(await hasLegacyEntries(directory(ownerLegacy))) {
-        diagnostics.push(diagnostic('LEGACY_MEMORY_RETAINED','Retained the source checkout’s existing per-path memory instead of changing its library.'));
-        return ownerLegacy;
+    // The trusted source owns all *new* sessions, including when an older
+    // plugin already created a per-copy bank. Do not migrate or delete notes.
+    // An operator can opt back into the former per-copy policy explicitly.
+    const oldCandidates=[legacy,...nested.slice(0,-1).map(workspacePath=>({workspacePath,source:'legacy-source',diagnostics}))];
+    if(workspaceIdentity&&!equal(owner,cwd))oldCandidates.push({workspacePath:owner,source:'legacy-source',diagnostics});
+    for(const old of oldCandidates){
+      if(equal(directory(old),directory(candidate))||!(await hasLegacyEntries(directory(old))))continue;
+      if(config.legacyBindingPolicy==='keep'){
+        diagnostics.push(diagnostic('LEGACY_MEMORY_RETAINED','Using the older per-path library by explicit configuration; nothing was moved.'));
+        return old;
       }
+      diagnostics.push(diagnostic('LEGACY_LIBRARY_PRESERVED','This session uses its source library. Old per-path notes still exist separately in the local memory catalog. No notes were moved or merged.'));
+      break;
     }
     signal?.throwIfAborted();
     return candidate;

@@ -75,7 +75,7 @@ export function hasSegmentedProse(text) {
   return false;
 }
 
-export function sourceMessages(messages, tools, { proseMode = 'enhanced-zh' } = {}) {
+export function sourceMessages(messages, tools, { proseMode = 'zcode' } = {}) {
   const aliases = new Map(tools.map(t=>[t.name,t.semanticName??t.name]));
   // ZCode's durable conversation stores only user/assistant records; tool results
   // belong to assistant parts. Keep DSH's separate tool-role messages on the

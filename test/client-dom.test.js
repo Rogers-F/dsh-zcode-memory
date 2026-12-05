@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement as h, act, StrictMode } from 'react';
+import { createElement as h, act, StrictMode, useSyncExternalStore } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { JSDOM } from 'jsdom';
 import { MemoryModel, MAX_PREVIEW_BYTES } from '../src/client/model.js';
@@ -276,4 +276,37 @@ test('malicious Markdown never creates scripts, raw HTML, active links, images o
   assert.equal(document.querySelectorAll('script,img,iframe,svg,a,[onclick],[onerror],[onload]').length, 0);
   assert.match(document.body.textContent, /图片未加载/);
   assert.equal(document.querySelector('strong').textContent, 'safe');
+});
+
+
+test('local editor UI lists handlers on click, requires explicit app choice and cancels stale selections', async () => {
+  // DOM coverage of the view only. The adapter tests own frame and trusted-gesture checks.
+  const dom=new JSDOM('<div id="root"></div>',{url:'https://example.invalid/'});
+  const saved={window:globalThis.window,document:globalThis.document,act:globalThis.IS_REACT_ACT_ENVIRONMENT};
+  globalThis.window=dom.window;globalThis.document=dom.window.document;globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+  const {createRoot}=await import('react-dom/client'); const root=createRoot(dom.window.document.querySelector('#root'));
+  const calls=[];let hold,changed=false;
+  const editors={generation:()=>1,subscribe:()=>()=>{},available:async()=>true,choices:async({id,name,signal})=>{
+    calls.push(['choices',id,name]);if(changed)throw Object.assign(Error('changed'),{code:'FILE_CHANGED'});if(hold){hold.signal=signal;await hold.promise;}
+    return [{id:'native-editor',name:'Example Markdown Editor',open:async()=>{calls.push(['open',name]);}}];
+  }};
+  const model=modelFor({editors});await model.start();
+  const TestPage=()=>h(MemoryView,{model,state:useSyncExternalStore(model.subscribe,model.getSnapshot,model.getSnapshot)});
+  try{
+    await act(async()=>root.render(h(StrictMode,null,h(TestPage)))); const d=dom.window.document;
+    assert.deepEqual(calls,[]);
+    await act(async()=>d.querySelector('.zmem-editor-button').click());assert.deepEqual(calls,[['choices','one','MEMORY.md']]);
+    assert.equal(d.querySelector('.zmem-editor-apps [type=button]').textContent,'Example Markdown Editor');
+    await act(async()=>d.querySelector('.zmem-editor-apps [type=button]').click());assert.deepEqual(calls.at(-1),['open','MEMORY.md']);
+    assert.match(d.querySelector('.zmem-editor [role=status]').textContent,/已交给本机应用/);
+    // Search-empty hides the catalog refresh button, but a stale preview still recovers in place.
+    await act(async()=>model.setQuery('no match'));assert.equal(d.querySelector('.zmem-files-head'),null);
+    changed=true;await act(async()=>d.querySelector('.zmem-editor-button').click());
+    const refresh=d.querySelector('.zmem-editor [role=alert] button');assert.equal(refresh.textContent,'刷新预览');
+    await act(async()=>refresh.click());assert.equal(d.querySelector('.zmem-editor [role=alert]'),null);changed=false;
+    assert.equal(d.querySelector('.zmem-files-head'),null);await act(async()=>d.querySelector('button[aria-label=清空搜索]').click());
+    hold=Promise.withResolvers();await act(async()=>d.querySelector('.zmem-editor-button').click());
+    await act(async()=>[...d.querySelectorAll('.zmem-file')].find(el=>el.textContent.startsWith('project.md')).click());assert.ok(hold.signal.aborted);
+    await act(async()=>hold.resolve());assert.equal(d.querySelector('.zmem-editor-apps'),null);assert.deepEqual(calls.filter(c=>c[0]==='open'),[['open','MEMORY.md']]);
+  }finally{await act(async()=>root.unmount());globalThis.window=saved.window;globalThis.document=saved.document;globalThis.IS_REACT_ACT_ENVIRONMENT=saved.act;dom.window.close();}
 });

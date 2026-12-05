@@ -38,8 +38,8 @@ async function handleMemoryRpc(request,controller,endpoint,envelope){
     if(keys.length!==0)return invalidRpc(rpcId);
     init.method='GET';
   }else if(endpoint==='file'){
-    if(keys.length!==2||keys.some(key=>!['workspaceId','fileName'].includes(key))||typeof payload.workspaceId!=='string'||typeof payload.fileName!=='string')return invalidRpc(rpcId);
-    init.method='GET';url.search=new URLSearchParams({workspaceId:payload.workspaceId,fileName:payload.fileName}).toString();
+    if(![2,3].includes(keys.length)||keys.some(key=>!['workspaceId','fileName','nativeTarget'].includes(key))||(Object.hasOwn(payload,'nativeTarget')&&payload.nativeTarget!==true)||typeof payload.workspaceId!=='string'||typeof payload.fileName!=='string')return invalidRpc(rpcId);
+    init.method='GET';url.search=new URLSearchParams({workspaceId:payload.workspaceId,fileName:payload.fileName,...(payload.nativeTarget===true?{nativeTarget:'1'}:{})}).toString();
   }else return invalidRpc(rpcId);
   // Internal Request conversion only: never fetch another URL or change Peer.
   const response=await handleMemoryRequest(new Request(url,init),controller);
@@ -74,7 +74,7 @@ export async function handleMemoryRequest(request,controller){
       const workspaces=await controller.catalog.listWorkspaces({signal:request.signal});
       return json({workspaces:workspaces.map(w=>({id:w.id,label:w.label,updatedAt:w.updatedAt,files:w.files.map(f=>({name:f.name,kind:f.kind,size:f.size,updatedAt:f.updatedAt}))}))});
     }
-    if(endpoint==='file')return json(await controller.catalog.readFile(url.searchParams.get('workspaceId')??'',url.searchParams.get('fileName')??'',{signal:request.signal}));
+    if(endpoint==='file')return json(await controller.catalog.readFile(url.searchParams.get('workspaceId')??'',url.searchParams.get('fileName')??'',{signal:request.signal,nativeTarget:url.searchParams.get('nativeTarget')==='1'}));
     return json({error:{code:'NOT_FOUND',message:'Not found'}},404);
   }catch(error){return failure(error);}
 }

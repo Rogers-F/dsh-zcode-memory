@@ -87,7 +87,11 @@ export const styles = `
 .zmem-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; line-height: 22px; color: var(--dsw-alias-label-primary, inherit); }
 .zmem-file-time { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary, #888); }
 
-/* Read-only Markdown preview card (DSH-only: no external editor exists) */
+/* Read-only preview and opt-in local Desktop opener. */
+.zmem-editor { display: flex; flex-wrap: wrap; align-items: center; padding: 10px 16px; gap: 8px; }
+.zmem-editor-apps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.zmem-editor-button { padding: 4px 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm, 8px); background: transparent; overflow-wrap: anywhere; }
+.zmem-editor-button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
 .zmem-preview { overflow: hidden; border: 1px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l4, #8884)); border-radius: var(--dsw-radius-md, 12px); background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2, transparent)); }
 .zmem-preview-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--dsw-alias-border-l2, #8886); }
 .zmem-preview-icon { display: inline-flex; flex: none; color: var(--dsw-alias-label-secondary, #888); }

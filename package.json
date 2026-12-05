@@ -1,10 +1,11 @@
 {
   "name": "@local/dsh-zcode-memory",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "ZCode v4.0.0-style workspace memory for DSH: Markdown facts, frozen index, restricted background extraction, recall, consolidation and local viewer.",
   "type": "module",
   "license": "Apache-2.0",
   "main": "./src/index.js",
+  "bin": { "dsh-zcode-memory": "./bin/dsh-zcode-memory.mjs" },
   "exports": {
     ".": "./src/index.js",
     "./client": "./dist/client.js",
@@ -12,6 +13,7 @@
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
   "files": [
+    "bin",
     "src",
     "dist",
     "assets",
@@ -40,7 +42,8 @@
         "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-settings-general",
-        "@deepseek-ai/dsh-client-locale"
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-api-remotes"
       ]
     }
   },

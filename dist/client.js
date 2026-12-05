@@ -26,10 +26,10 @@ __export(index_exports, {
   inject: () => inject
 });
 module.exports = __toCommonJS(index_exports);
-var import_react3 = require("react");
+var import_react4 = require("react");
 
 // src/client/view.js
-var import_react2 = require("react");
+var import_react3 = require("react");
 
 // src/client/model.js
 var MAX_PREVIEW_BYTES = 5 * 1024 * 1024;
@@ -502,19 +502,19 @@ ${u}` : u, i = i ? `${i}
 ${c}` : c;
         let g = this.lexer.state.top;
         if (this.lexer.state.top = true, this.lexer.blockTokens(c, s, true), this.lexer.state.top = g, n.length === 0) break;
-        let h4 = s.at(-1);
-        if (h4?.type === "code") break;
-        if (h4?.type === "blockquote") {
-          let R = h4, f = R.raw + `
+        let h5 = s.at(-1);
+        if (h5?.type === "code") break;
+        if (h5?.type === "blockquote") {
+          let R = h5, f = R.raw + `
 ` + n.join(`
 `), O = this.blockquote(f);
           s[s.length - 1] = O, r = r.substring(0, r.length - R.raw.length) + O.raw, i = i.substring(0, i.length - R.text.length) + O.text;
           break;
-        } else if (h4?.type === "list") {
-          let R = h4, f = R.raw + `
+        } else if (h5?.type === "list") {
+          let R = h5, f = R.raw + `
 ` + n.join(`
 `), O = this.list(f);
-          s[s.length - 1] = O, r = r.substring(0, r.length - h4.raw.length) + O.raw, i = i.substring(0, i.length - R.raw.length) + O.raw, n = f.substring(s.at(-1).raw.length).split(`
+          s[s.length - 1] = O, r = r.substring(0, r.length - h5.raw.length) + O.raw, i = i.substring(0, i.length - R.raw.length) + O.raw, n = f.substring(s.at(-1).raw.length).split(`
 `);
           continue;
         }
@@ -533,23 +533,23 @@ ${c}` : c;
         if (!(t = s.exec(e)) || this.rules.block.hr.test(e)) break;
         u = t[0], e = e.substring(u.length);
         let g = t[2].split(`
-`, 1)[0].replace(this.rules.other.listReplaceTabs, (H) => " ".repeat(3 * H.length)), h4 = e.split(`
+`, 1)[0].replace(this.rules.other.listReplaceTabs, (H) => " ".repeat(3 * H.length)), h5 = e.split(`
 `, 1)[0], R = !g.trim(), f = 0;
-        if (this.options.pedantic ? (f = 2, c = g.trimStart()) : R ? f = t[1].length + 1 : (f = t[2].search(this.rules.other.nonSpaceChar), f = f > 4 ? 1 : f, c = g.slice(f), f += t[1].length), R && this.rules.other.blankLine.test(h4) && (u += h4 + `
-`, e = e.substring(h4.length + 1), p = true), !p) {
+        if (this.options.pedantic ? (f = 2, c = g.trimStart()) : R ? f = t[1].length + 1 : (f = t[2].search(this.rules.other.nonSpaceChar), f = f > 4 ? 1 : f, c = g.slice(f), f += t[1].length), R && this.rules.other.blankLine.test(h5) && (u += h5 + `
+`, e = e.substring(h5.length + 1), p = true), !p) {
           let H = this.rules.other.nextBulletRegex(f), ee = this.rules.other.hrRegex(f), te = this.rules.other.fencesBeginRegex(f), ne = this.rules.other.headingBeginRegex(f), xe = this.rules.other.htmlBeginRegex(f);
           for (; e; ) {
             let Z = e.split(`
 `, 1)[0], A;
-            if (h4 = Z, this.options.pedantic ? (h4 = h4.replace(this.rules.other.listReplaceNesting, "  "), A = h4) : A = h4.replace(this.rules.other.tabCharGlobal, "    "), te.test(h4) || ne.test(h4) || xe.test(h4) || H.test(h4) || ee.test(h4)) break;
-            if (A.search(this.rules.other.nonSpaceChar) >= f || !h4.trim()) c += `
+            if (h5 = Z, this.options.pedantic ? (h5 = h5.replace(this.rules.other.listReplaceNesting, "  "), A = h5) : A = h5.replace(this.rules.other.tabCharGlobal, "    "), te.test(h5) || ne.test(h5) || xe.test(h5) || H.test(h5) || ee.test(h5)) break;
+            if (A.search(this.rules.other.nonSpaceChar) >= f || !h5.trim()) c += `
 ` + A.slice(f);
             else {
               if (R || g.replace(this.rules.other.tabCharGlobal, "    ").search(this.rules.other.nonSpaceChar) >= 4 || te.test(g) || ne.test(g) || ee.test(g)) break;
               c += `
-` + h4;
+` + h5;
             }
-            !R && !h4.trim() && (R = true), u += Z + `
+            !R && !h5.trim() && (R = true), u += Z + `
 `, e = e.substring(Z.length + 1), g = A.slice(f);
           }
         }
@@ -667,13 +667,13 @@ ${c}` : c;
         }
         if (p -= o, p > 0) continue;
         o = Math.min(o, o + p + u);
-        let g = [...r[0]][0].length, h4 = e.slice(0, s + r.index + g + o);
+        let g = [...r[0]][0].length, h5 = e.slice(0, s + r.index + g + o);
         if (Math.min(s, o) % 2) {
-          let f = h4.slice(1, -1);
-          return { type: "em", raw: h4, text: f, tokens: this.lexer.inlineTokens(f) };
+          let f = h5.slice(1, -1);
+          return { type: "em", raw: h5, text: f, tokens: this.lexer.inlineTokens(f) };
         }
-        let R = h4.slice(2, -2);
-        return { type: "strong", raw: h4, text: R, tokens: this.lexer.inlineTokens(R) };
+        let R = h5.slice(2, -2);
+        return { type: "strong", raw: h5, text: R, tokens: this.lexer.inlineTokens(R) };
       }
     }
   }
@@ -909,8 +909,8 @@ var x = class l {
       let p = e;
       if (this.options.extensions?.startInline) {
         let u = 1 / 0, c = e.slice(1), g;
-        this.options.extensions.startInline.forEach((h4) => {
-          g = h4.call({ lexer: this }, c), typeof g == "number" && g >= 0 && (u = Math.min(u, g));
+        this.options.extensions.startInline.forEach((h5) => {
+          g = h5.call({ lexer: this }, c), typeof g == "number" && g >= 0 && (u = Math.min(u, g));
         }), u < 1 / 0 && u >= 0 && (p = e.substring(0, u + 1));
       }
       if (o = this.tokenizer.inlineText(p)) {
@@ -1389,8 +1389,8 @@ var B = class {
       if (s.hooks && (s.hooks.options = s, s.hooks.block = e), s.async) return (async () => {
         let o = s.hooks ? await s.hooks.preprocess(n) : n, u = await (s.hooks ? await s.hooks.provideLexer() : e ? x.lex : x.lexInline)(o, s), c = s.hooks ? await s.hooks.processAllTokens(u) : u;
         s.walkTokens && await Promise.all(this.walkTokens(c, s.walkTokens));
-        let h4 = await (s.hooks ? await s.hooks.provideParser() : e ? b.parse : b.parseInline)(c, s);
-        return s.hooks ? await s.hooks.postprocess(h4) : h4;
+        let h5 = await (s.hooks ? await s.hooks.provideParser() : e ? b.parse : b.parseInline)(c, s);
+        return s.hooks ? await s.hooks.postprocess(h5) : h5;
       })().catch(a);
       try {
         s.hooks && (n = s.hooks.preprocess(n));
@@ -1531,6 +1531,91 @@ function MarkdownPreview({ content }) {
   );
 }
 
+// src/client/editor-view.js
+var import_react2 = require("react");
+var editorCopy = {
+  zh: { editorChoose: "\u7528\u672C\u673A\u5E94\u7528\u6253\u5F00\u2026", editorApps: "\u9009\u62E9\u7F16\u8F91\u5668\u6216\u5E94\u7528", editorEmpty: "\u6CA1\u6709\u4E3A Markdown \u6CE8\u518C\u53EF\u7528\u5E94\u7528\u3002", editorStarted: "\u5DF2\u4EA4\u7ED9\u672C\u673A\u5E94\u7528\u3002\u4FEE\u6539\u540E\u8BF7\u5237\u65B0\u6587\u4EF6\u5217\u8868\u3002", editorBusy: "\u5904\u7406\u4E2D\u2026", editorError: "\u65E0\u6CD5\u6253\u5F00\u539F\u6587\u4EF6\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\u3002", editorChanged: "\u6587\u4EF6\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u5148\u5237\u65B0\u9884\u89C8\u3002", editorClosed: "\u8FDE\u63A5\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6587\u4EF6\u3002", editorCancel: "\u53D6\u6D88", editorRefresh: "\u5237\u65B0\u9884\u89C8" },
+  en: { editorChoose: "Open in a local app\u2026", editorApps: "Choose an editor or app", editorEmpty: "No application is registered for Markdown files.", editorStarted: "Handed to the local app. Refresh after editing.", editorBusy: "Working\u2026", editorError: "Could not open the original file. Refresh and try again.", editorChanged: "The file changed. Refresh its preview first.", editorClosed: "The connection changed. Select the file again.", editorCancel: "Cancel", editorRefresh: "Refresh preview" }
+};
+var noSubscribe = () => () => {
+};
+var noGen = () => null;
+var fallback = (k2) => editorCopy.zh[k2] ?? k2;
+function NoteEditorAction({ editors, id, name, preview, onRefresh, t = fallback }) {
+  const generation = (0, import_react2.useSyncExternalStore)(editors?.subscribe ?? noSubscribe, editors?.generation ?? noGen, noGen);
+  const life = (0, import_react2.useRef)(null), pending = (0, import_react2.useRef)(false);
+  const [available, setAvailable] = (0, import_react2.useState)(false), [busy, setBusy] = (0, import_react2.useState)(false);
+  const [items, setItems] = (0, import_react2.useState)(null), [message, setMessage] = (0, import_react2.useState)(null);
+  (0, import_react2.useEffect)(() => {
+    const ctrl = new AbortController();
+    life.current = ctrl;
+    pending.current = false;
+    setAvailable(false);
+    setBusy(false);
+    setItems(null);
+    setMessage(null);
+    if (editors && generation !== null) void editors.available(ctrl.signal).then((ok) => {
+      if (!ctrl.signal.aborted) setAvailable(ok === true);
+    }, () => {
+    });
+    return () => ctrl.abort();
+  }, [editors, generation, id, name, preview]);
+  async function action(event, item) {
+    const signal = life.current?.signal;
+    if (!available || generation === null || !signal || signal.aborted || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setMessage(null);
+    try {
+      if (item) {
+        await item.open(event.nativeEvent, signal);
+        if (!signal.aborted) {
+          setItems(null);
+          setMessage({ key: "editorStarted" });
+        }
+      } else {
+        const apps = await editors.choices({ id, name, preview, event: event.nativeEvent, signal });
+        if (!signal.aborted) {
+          setItems(apps);
+          if (!apps.length) setMessage({ key: "editorEmpty" });
+        }
+      }
+    } catch (e) {
+      if (!signal.aborted) {
+        setItems(null);
+        setMessage({ key: e?.code === "FILE_CHANGED" ? "editorChanged" : e?.code === "EDITOR_SURFACE_CHANGED" ? "editorClosed" : "editorError", error: true });
+      }
+    } finally {
+      if (!signal.aborted) {
+        pending.current = false;
+        setBusy(false);
+      }
+    }
+  }
+  if (!available || generation === null) return null;
+  return (0, import_react2.createElement)(
+    "div",
+    { className: "zmem-editor" },
+    (0, import_react2.createElement)("button", { className: "zmem-editor-button", type: "button", disabled: busy, "aria-expanded": !!items?.length, onClick: (e) => {
+      if (items?.length) {
+        setItems(null);
+        setMessage(null);
+      } else void action(e);
+    } }, t(busy ? "editorBusy" : "editorChoose")),
+    items?.length ? (0, import_react2.createElement)(
+      "div",
+      { className: "zmem-editor-apps", role: "group", "aria-label": t("editorApps") },
+      (0, import_react2.createElement)("span", null, t("editorApps") + ":"),
+      ...items.map((item) => (0, import_react2.createElement)("button", { key: item.id, type: "button", className: "zmem-editor-button", disabled: busy, onClick: (e) => void action(e, item) }, item.name)),
+      (0, import_react2.createElement)("button", { type: "button", className: "zmem-link-btn", disabled: busy, onClick: () => {
+        setItems(null);
+        setMessage(null);
+      } }, t("editorCancel"))
+    ) : null,
+    message ? (0, import_react2.createElement)("span", { role: message.error ? "alert" : "status", className: "zmem-inline-note" }, t(message.key), message.key === "editorChanged" && onRefresh ? (0, import_react2.createElement)("button", { type: "button", className: "zmem-link-btn", onClick: () => void onRefresh() }, t("editorRefresh")) : null) : null
+  );
+}
+
 // src/client/styles.js
 var styles = `
 .zmem { color: var(--dsw-alias-label-primary, inherit); font: inherit; min-width: 0; display: grid; gap: 24px; font-size: 14px; line-height: 22px; }
@@ -1617,7 +1702,11 @@ var styles = `
 .zmem-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; line-height: 22px; color: var(--dsw-alias-label-primary, inherit); }
 .zmem-file-time { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary, #888); }
 
-/* Read-only Markdown preview card (DSH-only: no external editor exists) */
+/* Read-only preview and opt-in local Desktop opener. */
+.zmem-editor { display: flex; flex-wrap: wrap; align-items: center; padding: 10px 16px; gap: 8px; }
+.zmem-editor-apps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.zmem-editor-button { padding: 4px 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm, 8px); background: transparent; overflow-wrap: anywhere; }
+.zmem-editor-button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
 .zmem-preview { overflow: hidden; border: 1px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l4, #8884)); border-radius: var(--dsw-radius-md, 12px); background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2, transparent)); }
 .zmem-preview-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--dsw-alias-border-l2, #8886); }
 .zmem-preview-icon { display: inline-flex; flex: none; color: var(--dsw-alias-label-secondary, #888); }
@@ -1655,7 +1744,7 @@ var styles = `
 
 // src/client/view.js
 function svg(children, size = 16) {
-  return (0, import_react2.createElement)("svg", {
+  return (0, import_react3.createElement)("svg", {
     width: size,
     height: size,
     viewBox: "0 0 24 24",
@@ -1668,25 +1757,25 @@ function svg(children, size = 16) {
     focusable: "false"
   }, children);
 }
-var IconFolder = () => svg((0, import_react2.createElement)("path", { d: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" }));
-var IconChevronDown = () => svg((0, import_react2.createElement)("path", { d: "m6 9 6 6 6-6" }));
-var IconSearch = () => svg([(0, import_react2.createElement)("circle", { key: "c", cx: 11, cy: 11, r: 8 }), (0, import_react2.createElement)("path", { key: "p", d: "m21 21-4.34-4.34" })]);
-var IconX = () => svg([(0, import_react2.createElement)("path", { key: "a", d: "M18 6 6 18" }), (0, import_react2.createElement)("path", { key: "b", d: "m6 6 12 12" })], 14);
+var IconFolder = () => svg((0, import_react3.createElement)("path", { d: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" }));
+var IconChevronDown = () => svg((0, import_react3.createElement)("path", { d: "m6 9 6 6 6-6" }));
+var IconSearch = () => svg([(0, import_react3.createElement)("circle", { key: "c", cx: 11, cy: 11, r: 8 }), (0, import_react3.createElement)("path", { key: "p", d: "m21 21-4.34-4.34" })]);
+var IconX = () => svg([(0, import_react3.createElement)("path", { key: "a", d: "M18 6 6 18" }), (0, import_react3.createElement)("path", { key: "b", d: "m6 6 12 12" })], 14);
 var IconRefresh = () => svg([
-  (0, import_react2.createElement)("path", { key: "a", d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" }),
-  (0, import_react2.createElement)("path", { key: "b", d: "M21 3v5h-5" }),
-  (0, import_react2.createElement)("path", { key: "c", d: "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" }),
-  (0, import_react2.createElement)("path", { key: "d", d: "M8 16H3v5" })
+  (0, import_react3.createElement)("path", { key: "a", d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" }),
+  (0, import_react3.createElement)("path", { key: "b", d: "M21 3v5h-5" }),
+  (0, import_react3.createElement)("path", { key: "c", d: "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" }),
+  (0, import_react3.createElement)("path", { key: "d", d: "M8 16H3v5" })
 ]);
-var IconSpinner = () => svg((0, import_react2.createElement)("path", { d: "M21 12a9 9 0 1 1-6.219-8.56" }));
+var IconSpinner = () => svg((0, import_react3.createElement)("path", { d: "M21 12a9 9 0 1 1-6.219-8.56" }));
 var IconFile = () => svg([
-  (0, import_react2.createElement)("path", { key: "a", d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" }),
-  (0, import_react2.createElement)("path", { key: "b", d: "M14 2v4a2 2 0 0 0 2 2h4" }),
-  (0, import_react2.createElement)("path", { key: "c", d: "M10 9H8" }),
-  (0, import_react2.createElement)("path", { key: "d", d: "M16 13H8" }),
-  (0, import_react2.createElement)("path", { key: "e", d: "M16 17H8" })
+  (0, import_react3.createElement)("path", { key: "a", d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" }),
+  (0, import_react3.createElement)("path", { key: "b", d: "M14 2v4a2 2 0 0 0 2 2h4" }),
+  (0, import_react3.createElement)("path", { key: "c", d: "M10 9H8" }),
+  (0, import_react3.createElement)("path", { key: "d", d: "M16 13H8" }),
+  (0, import_react3.createElement)("path", { key: "e", d: "M16 17H8" })
 ]);
-var IconCheck = () => svg((0, import_react2.createElement)("path", { d: "M20 6 9 17l-5-5" }), 14);
+var IconCheck = () => svg((0, import_react3.createElement)("path", { d: "M20 6 9 17l-5-5" }), 14);
 function currentLang() {
   try {
     return String(globalThis.document?.documentElement?.lang ?? "zh").toLowerCase().startsWith("zh") ? "zh" : "en";
@@ -1695,12 +1784,12 @@ function currentLang() {
   }
 }
 function dashed(message, label = "\u8BB0\u5FC6\u72B6\u6001\u63D0\u793A") {
-  return (0, import_react2.createElement)("div", { className: "zmem-dashed", role: "status", "aria-label": label }, message);
+  return (0, import_react3.createElement)("div", { className: "zmem-dashed", role: "status", "aria-label": label }, message);
 }
 function ScopeMenu({ workspaces, selectedId, onChange }) {
-  const [open, setOpen] = (0, import_react2.useState)(false);
-  const rootRef = (0, import_react2.useRef)(null);
-  (0, import_react2.useEffect)(() => {
+  const [open, setOpen] = (0, import_react3.useState)(false);
+  const rootRef = (0, import_react3.useRef)(null);
+  (0, import_react3.useEffect)(() => {
     if (!open) return void 0;
     const onPointerDown = (event) => {
       if (rootRef.current && !rootRef.current.contains(event.target)) setOpen(false);
@@ -1716,10 +1805,10 @@ function ScopeMenu({ workspaces, selectedId, onChange }) {
     };
   }, [open]);
   const selected = workspaces.find((item) => item.id === selectedId);
-  return (0, import_react2.createElement)(
+  return (0, import_react3.createElement)(
     "div",
     { className: "zmem-scope", ref: rootRef },
-    (0, import_react2.createElement)(
+    (0, import_react3.createElement)(
       "button",
       {
         type: "button",
@@ -1729,14 +1818,14 @@ function ScopeMenu({ workspaces, selectedId, onChange }) {
         "aria-label": "\u9009\u62E9\u8BB0\u5FC6\u5DE5\u4F5C\u533A",
         onClick: () => setOpen((value) => !value)
       },
-      (0, import_react2.createElement)(IconFolder),
-      (0, import_react2.createElement)("span", { className: "zmem-scope-label" }, selected?.label ?? ""),
-      (0, import_react2.createElement)(IconChevronDown)
+      (0, import_react3.createElement)(IconFolder),
+      (0, import_react3.createElement)("span", { className: "zmem-scope-label" }, selected?.label ?? ""),
+      (0, import_react3.createElement)(IconChevronDown)
     ),
-    open ? (0, import_react2.createElement)(
+    open ? (0, import_react3.createElement)(
       "div",
       { className: "zmem-menu", role: "menu", "aria-label": "\u5DE5\u4F5C\u533A" },
-      workspaces.map((item) => (0, import_react2.createElement)(
+      workspaces.map((item) => (0, import_react3.createElement)(
         "button",
         {
           type: "button",
@@ -1749,9 +1838,9 @@ function ScopeMenu({ workspaces, selectedId, onChange }) {
             onChange(item.id);
           }
         },
-        (0, import_react2.createElement)("span", { className: "zmem-menu-check", "aria-hidden": "true" }, item.id === selectedId ? (0, import_react2.createElement)(IconCheck) : null),
-        (0, import_react2.createElement)(IconFolder),
-        (0, import_react2.createElement)("span", { className: "zmem-menu-label" }, item.label)
+        (0, import_react3.createElement)("span", { className: "zmem-menu-check", "aria-hidden": "true" }, item.id === selectedId ? (0, import_react3.createElement)(IconCheck) : null),
+        (0, import_react3.createElement)(IconFolder),
+        (0, import_react3.createElement)("span", { className: "zmem-menu-label" }, item.label)
       ))
     ) : null
   );
@@ -1760,8 +1849,8 @@ function FileList({ model, state, files, now }) {
   const lang = currentLang();
   const rows = [];
   files.forEach((file, index) => {
-    if (index > 0) rows.push((0, import_react2.createElement)("div", { key: `gap-${file.name}`, className: "zmem-file-divider", "aria-hidden": "true" }));
-    rows.push((0, import_react2.createElement)(
+    if (index > 0) rows.push((0, import_react3.createElement)("div", { key: `gap-${file.name}`, className: "zmem-file-divider", "aria-hidden": "true" }));
+    rows.push((0, import_react3.createElement)(
       "button",
       {
         type: "button",
@@ -1772,40 +1861,41 @@ function FileList({ model, state, files, now }) {
           void model.selectFile(file.name);
         }
       },
-      (0, import_react2.createElement)("span", { className: "zmem-file-icon", "aria-hidden": "true" }, (0, import_react2.createElement)(IconFile)),
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)("span", { className: "zmem-file-icon", "aria-hidden": "true" }, (0, import_react3.createElement)(IconFile)),
+      (0, import_react3.createElement)(
         "span",
         { className: "zmem-file-text" },
-        (0, import_react2.createElement)("span", { className: "zmem-file-name" }, file.name),
-        (0, import_react2.createElement)("span", { className: "zmem-file-time" }, formatMemoryUpdatedAt({ now, updatedAt: file.updatedAt, lang }))
+        (0, import_react3.createElement)("span", { className: "zmem-file-name" }, file.name),
+        (0, import_react3.createElement)("span", { className: "zmem-file-time" }, formatMemoryUpdatedAt({ now, updatedAt: file.updatedAt, lang }))
       )
     ));
   });
-  return (0, import_react2.createElement)("div", { className: "zmem-file-list", "aria-label": "\u8BB0\u5FC6\u6587\u4EF6" }, rows);
+  return (0, import_react3.createElement)("div", { className: "zmem-file-list", "aria-label": "\u8BB0\u5FC6\u6587\u4EF6" }, rows);
 }
-function PreviewPane({ state }) {
-  return (0, import_react2.createElement)(
+function PreviewPane({ state, editors, editorT, onRefresh }) {
+  return (0, import_react3.createElement)(
     "section",
     { className: "zmem-preview", "aria-label": "\u8BB0\u5FC6\u6587\u4EF6\u53EA\u8BFB\u9884\u89C8" },
-    (0, import_react2.createElement)(
+    (0, import_react3.createElement)(
       "header",
       { className: "zmem-preview-head" },
-      (0, import_react2.createElement)("span", { className: "zmem-preview-icon", "aria-hidden": "true" }, (0, import_react2.createElement)(IconFile)),
-      (0, import_react2.createElement)("strong", { className: "zmem-preview-name" }, state.fileName ?? ""),
-      (0, import_react2.createElement)("span", { className: "zmem-preview-badge" }, "\u53EA\u8BFB")
+      (0, import_react3.createElement)("span", { className: "zmem-preview-icon", "aria-hidden": "true" }, (0, import_react3.createElement)(IconFile)),
+      (0, import_react3.createElement)("strong", { className: "zmem-preview-name" }, state.fileName ?? ""),
+      (0, import_react3.createElement)("span", { className: "zmem-preview-badge" }, "\u53EA\u8BFB")
     ),
-    (0, import_react2.createElement)(
+    state.settings.enabled && state.settings.local && state.previewStatus === "ready" && state.preview && editors ? (0, import_react3.createElement)(NoteEditorAction, { key: JSON.stringify([state.workspaceId, state.fileName, state.preview.updatedAt]), id: state.workspaceId, name: state.fileName, preview: state.preview, editors, onRefresh, t: editorT }) : null,
+    (0, import_react3.createElement)(
       "div",
       { className: "zmem-preview-body", "aria-busy": state.previewStatus === "loading" },
-      state.previewStatus === "loading" ? (0, import_react2.createElement)("p", { className: "zmem-preview-state" }, "\u6B63\u5728\u52A0\u8F7D\u6587\u4EF6\u2026") : state.previewStatus === "error" ? (0, import_react2.createElement)("p", { className: "zmem-preview-state zmem-preview-error", role: "alert" }, state.previewError) : state.previewStatus === "ready" && state.preview ? (0, import_react2.createElement)(MarkdownPreview, { content: state.preview.content }) : (0, import_react2.createElement)("p", { className: "zmem-preview-state" }, "\u9009\u62E9\u4E00\u4E2A\u8BB0\u5FC6\u6587\u4EF6\u4EE5\u67E5\u770B\u5185\u5BB9\u3002")
+      state.previewStatus === "loading" ? (0, import_react3.createElement)("p", { className: "zmem-preview-state" }, "\u6B63\u5728\u52A0\u8F7D\u6587\u4EF6\u2026") : state.previewStatus === "error" ? (0, import_react3.createElement)("p", { className: "zmem-preview-state zmem-preview-error", role: "alert" }, state.previewError, onRefresh ? (0, import_react3.createElement)("button", { type: "button", className: "zmem-link-btn", onClick: () => void onRefresh() }, editorT ? editorT("editorRefresh") : editorCopy[currentLang()].editorRefresh) : null) : state.previewStatus === "ready" && state.preview ? (0, import_react3.createElement)(MarkdownPreview, { content: state.preview.content }) : (0, import_react3.createElement)("p", { className: "zmem-preview-state" }, "\u9009\u62E9\u4E00\u4E2A\u8BB0\u5FC6\u6587\u4EF6\u4EE5\u67E5\u770B\u5185\u5BB9\u3002")
     )
   );
 }
-function MemoryPage({ api }) {
-  const [model] = (0, import_react2.useState)(() => new MemoryModel(api));
-  const state = (0, import_react2.useSyncExternalStore)(model.subscribe, model.getSnapshot, model.getSnapshot);
-  const [now, setNow] = (0, import_react2.useState)(() => Date.now());
-  (0, import_react2.useEffect)(() => {
+function MemoryPage({ api, editorT }) {
+  const [model] = (0, import_react3.useState)(() => new MemoryModel(api));
+  const state = (0, import_react3.useSyncExternalStore)(model.subscribe, model.getSnapshot, model.getSnapshot);
+  const [now, setNow] = (0, import_react3.useState)(() => Date.now());
+  (0, import_react3.useEffect)(() => {
     void model.start();
     const interval = setInterval(() => setNow(Date.now()), 6e4);
     return () => {
@@ -1813,9 +1903,9 @@ function MemoryPage({ api }) {
       model.dispose();
     };
   }, [model]);
-  return (0, import_react2.createElement)(MemoryView, { model, state, now });
+  return (0, import_react3.createElement)(MemoryView, { model, state, now, editorT });
 }
-function MemoryView({ model, state, now }) {
+function MemoryView({ model, state, now, editorT }) {
   const currentTime = typeof now === "number" ? now : Date.now();
   const rawMode = viewerMode(state);
   const mode = rawMode === "loading" && state.workspaces.length > 0 ? "ready" : rawMode;
@@ -1833,60 +1923,60 @@ function MemoryView({ model, state, now }) {
   else if (mode === "loading") viewer = dashed("\u6B63\u5728\u52A0\u8F7D\u8BB0\u5FC6\u2026");
   else if (mode === "remote") viewer = dashed(REMOTE_NOTICE);
   else if (mode === "disabled") viewer = null;
-  else if (mode === "error") viewer = (0, import_react2.createElement)("div", { className: "zmem-alert-box", role: "alert" }, state.catalogError ?? "\u65E0\u6CD5\u8BFB\u53D6\u8BB0\u5FC6\uFF0C\u8BF7\u663E\u5F0F\u5237\u65B0\u540E\u91CD\u8BD5\u3002");
+  else if (mode === "error") viewer = (0, import_react3.createElement)("div", { className: "zmem-alert-box", role: "alert" }, state.catalogError ?? "\u65E0\u6CD5\u8BFB\u53D6\u8BB0\u5FC6\uFF0C\u8BF7\u663E\u5F0F\u5237\u65B0\u540E\u91CD\u8BD5\u3002");
   else if (mode === "empty") viewer = dashed("\u6682\u65E0\u5DF2\u4FDD\u5B58\u7684\u5DE5\u4F5C\u533A\u8BB0\u5FC6");
   else {
     const searchEmpty = Boolean(state.query.trim()) && visibleFiles.length === 0;
-    viewer = (0, import_react2.createElement)(
+    viewer = (0, import_react3.createElement)(
       "section",
       { className: "zmem-viewer", "aria-label": "\u672C\u5730\u5DE5\u4F5C\u533A\u8BB0\u5FC6\u6D4F\u89C8\u5668" },
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         "div",
         { className: "zmem-bar" },
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "div",
           { className: "zmem-bar-side" },
-          (0, import_react2.createElement)(ScopeMenu, {
+          (0, import_react3.createElement)(ScopeMenu, {
             workspaces: state.workspaces,
             selectedId: state.workspaceId,
             onChange: (id) => {
               void model.selectWorkspace(id);
             }
           }),
-          (0, import_react2.createElement)("span", { className: "zmem-bar-divider", "aria-hidden": "true" }),
-          (0, import_react2.createElement)("span", { className: "zmem-count", role: "status" }, `${workspace?.files.length ?? 0} \u6761\u8BB0\u5FC6`)
+          (0, import_react3.createElement)("span", { className: "zmem-bar-divider", "aria-hidden": "true" }),
+          (0, import_react3.createElement)("span", { className: "zmem-count", role: "status" }, `${workspace?.files.length ?? 0} \u6761\u8BB0\u5FC6`)
         ),
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "div",
           { className: "zmem-bar-side zmem-bar-end" },
-          (0, import_react2.createElement)(
+          (0, import_react3.createElement)(
             "div",
             { className: "zmem-searchbox" },
-            (0, import_react2.createElement)("span", { className: "zmem-search-icon", "aria-hidden": "true" }, (0, import_react2.createElement)(IconSearch)),
-            (0, import_react2.createElement)("input", {
+            (0, import_react3.createElement)("span", { className: "zmem-search-icon", "aria-hidden": "true" }, (0, import_react3.createElement)(IconSearch)),
+            (0, import_react3.createElement)("input", {
               type: "search",
               value: state.query,
               placeholder: "\u641C\u7D22\u8BB0\u5FC6\u6587\u4EF6\u2026",
               "aria-label": "\u641C\u7D22\u8BB0\u5FC6\u6587\u4EF6",
               onChange: (event) => model.setQuery(event.target.value)
             }),
-            state.query ? (0, import_react2.createElement)("button", {
+            state.query ? (0, import_react3.createElement)("button", {
               type: "button",
               className: "zmem-search-clear",
               "aria-label": "\u6E05\u7A7A\u641C\u7D22",
               onClick: () => model.setQuery("")
-            }, (0, import_react2.createElement)(IconX)) : null
+            }, (0, import_react3.createElement)(IconX)) : null
           )
         )
       ),
-      searchEmpty ? dashed("\u6CA1\u6709\u5339\u914D\u7684\u8BB0\u5FC6\u6587\u4EF6\u3002", "\u641C\u7D22\u8BB0\u5FC6\u6587\u4EF6\u7ED3\u679C") : (0, import_react2.createElement)(
-        import_react2.Fragment,
+      searchEmpty ? dashed("\u6CA1\u6709\u5339\u914D\u7684\u8BB0\u5FC6\u6587\u4EF6\u3002", "\u641C\u7D22\u8BB0\u5FC6\u6587\u4EF6\u7ED3\u679C") : (0, import_react3.createElement)(
+        import_react3.Fragment,
         null,
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "div",
           { className: "zmem-files-head" },
-          (0, import_react2.createElement)("h3", null, "\u6587\u4EF6"),
-          (0, import_react2.createElement)("button", {
+          (0, import_react3.createElement)("h3", null, "\u6587\u4EF6"),
+          (0, import_react3.createElement)("button", {
             type: "button",
             className: "zmem-icon-btn",
             "aria-label": "\u5237\u65B0",
@@ -1895,38 +1985,38 @@ function MemoryView({ model, state, now }) {
             onClick: () => {
               void model.refresh();
             }
-          }, (0, import_react2.createElement)(
+          }, (0, import_react3.createElement)(
             "span",
             { className: refreshing ? "zmem-spin" : void 0 },
-            refreshing ? (0, import_react2.createElement)(IconSpinner) : (0, import_react2.createElement)(IconRefresh)
+            refreshing ? (0, import_react3.createElement)(IconSpinner) : (0, import_react3.createElement)(IconRefresh)
           ))
         ),
-        (0, import_react2.createElement)(FileList, { model, state, files: visibleFiles, now: currentTime })
+        (0, import_react3.createElement)(FileList, { model, state, files: visibleFiles, now: currentTime })
       ),
-      state.fileName ? (0, import_react2.createElement)(PreviewPane, { state }) : null
+      state.fileName ? (0, import_react3.createElement)(PreviewPane, { state, editors: model.api?.editors, editorT, onRefresh: () => model.refresh() }) : null
     );
   }
-  return (0, import_react2.createElement)(
+  return (0, import_react3.createElement)(
     "div",
     { className: "zmem", "data-zcode-memory": true },
-    (0, import_react2.createElement)("style", null, styles),
-    (0, import_react2.createElement)(
+    (0, import_react3.createElement)("style", null, styles),
+    (0, import_react3.createElement)(
       "section",
       { className: "zmem-card", "aria-label": "\u5DE5\u4F5C\u533A\u8BB0\u5FC6\u8BBE\u7F6E" },
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         "div",
         { className: "zmem-row" },
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "div",
           { className: "zmem-row-text" },
-          (0, import_react2.createElement)("div", { className: "zmem-row-title" }, "\u5DE5\u4F5C\u533A\u8BB0\u5FC6"),
-          (0, import_react2.createElement)("div", { className: "zmem-row-desc" }, SETTINGS_NOTICE),
-          (0, import_react2.createElement)("div", { className: "zmem-row-note" }, PROVIDER_NOTICE),
-          failedSettings ? (0, import_react2.createElement)(
+          (0, import_react3.createElement)("div", { className: "zmem-row-title" }, "\u5DE5\u4F5C\u533A\u8BB0\u5FC6"),
+          (0, import_react3.createElement)("div", { className: "zmem-row-desc" }, SETTINGS_NOTICE),
+          (0, import_react3.createElement)("div", { className: "zmem-row-note" }, PROVIDER_NOTICE),
+          failedSettings ? (0, import_react3.createElement)(
             "div",
             { className: "zmem-inline-alert", role: "alert" },
             `\u8BBE\u7F6E\u8BFB\u53D6\u5931\u8D25\uFF1A${state.settingsError ?? "\u8BF7\u91CD\u8BD5"}`,
-            (0, import_react2.createElement)("button", {
+            (0, import_react3.createElement)("button", {
               type: "button",
               className: "zmem-link-btn",
               "aria-label": "\u91CD\u65B0\u8BFB\u53D6\u8BB0\u5FC6\u8BBE\u7F6E",
@@ -1935,18 +2025,18 @@ function MemoryView({ model, state, now }) {
               }
             }, "\u91CD\u65B0\u8BFB\u53D6\u8BBE\u7F6E")
           ) : null,
-          readOnlySettings ? (0, import_react2.createElement)(
+          readOnlySettings ? (0, import_react3.createElement)(
             "div",
             { className: "zmem-inline-note" },
             "\u5F53\u524D DSH \u914D\u7F6E\u4E3A\u53EA\u8BFB\uFF0C\u4E0D\u80FD\u66F4\u6539\u8BB0\u5FC6\u5F00\u5173\uFF1B\u5DF2\u6709\u8BB0\u5FC6\u4ECD\u53EF\u6309\u6743\u9650\u6D4F\u89C8\u3002"
           ) : null,
-          state.saveError ? (0, import_react2.createElement)(
+          state.saveError ? (0, import_react3.createElement)(
             "div",
             { className: "zmem-inline-alert", role: "alert" },
             `\u8BBE\u7F6E\u672A\u4FDD\u5B58\uFF1A${state.saveError}`
           ) : null
         ),
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "button",
           {
             type: "button",
@@ -1959,16 +2049,16 @@ function MemoryView({ model, state, now }) {
               void model.setEnabled(!state.settings.enabled);
             }
           },
-          (0, import_react2.createElement)("span", { className: "zmem-switch-thumb", "aria-hidden": "true" }),
-          (0, import_react2.createElement)("span", { className: "zmem-sr-only" }, switchText)
+          (0, import_react3.createElement)("span", { className: "zmem-switch-thumb", "aria-hidden": "true" }),
+          (0, import_react3.createElement)("span", { className: "zmem-sr-only" }, switchText)
         )
       )
     ),
     viewer
   );
 }
-function MemoryConfig({ view, api }) {
-  return view === "summary" ? "ZCode \u98CE\u683C\u7684\u5DE5\u4F5C\u533A\u8BB0\u5FC6\uFF1A\u9ED8\u8BA4\u5173\u95ED\u3001\u6309\u4F1A\u8BDD\u751F\u6548\u3001\u672C\u5730\u6587\u4EF6\u53EA\u8BFB\u6D4F\u89C8\u3002" : (0, import_react2.createElement)(MemoryPage, { api });
+function MemoryConfig({ view, api, editorT }) {
+  return view === "summary" ? "ZCode \u98CE\u683C\u7684\u5DE5\u4F5C\u533A\u8BB0\u5FC6\uFF1A\u9ED8\u8BA4\u5173\u95ED\u3001\u6309\u4F1A\u8BDD\u751F\u6548\u3001\u672C\u5730\u6587\u4EF6\u53EA\u8BFB\u6D4F\u89C8\u3002" : (0, import_react3.createElement)(MemoryPage, { api, editorT });
 }
 
 // src/client/api.js
@@ -1996,6 +2086,12 @@ function decodeCatalog(value) {
   });
   return { workspaces };
 }
+function decodeNativePreview(value) {
+  const preview = decodePreview(value);
+  const target = value.nativeTarget;
+  if (!isRecord(target) || ["workspaceId", "fileName", "absolutePath"].some((k2) => typeof target[k2] !== "string")) throw invalid();
+  return { ...preview, nativeTarget: { workspaceId: target.workspaceId, fileName: target.fileName, absolutePath: target.absolutePath } };
+}
 function decodePreview(value) {
   if (!isRecord(value) || typeof value.content !== "string" || !timestamp(value.updatedAt)) throw invalid();
   return { content: value.content, updatedAt: value.updatedAt };
@@ -2020,7 +2116,8 @@ function createMemoryRpcApi(rpc) {
       return request("settings", { enabled }, decodeSettings, signal);
     },
     getWorkspaces: (signal) => request("workspaces", {}, decodeCatalog, signal),
-    getFile: (workspaceId, fileName, signal) => request("file", { workspaceId, fileName }, decodePreview, signal)
+    getFile: (workspaceId, fileName, signal) => request("file", { workspaceId, fileName }, decodePreview, signal),
+    getNativePreview: (workspaceId, fileName, signal) => request("file", { workspaceId, fileName, nativeTarget: true }, decodeNativePreview, signal)
   };
 }
 function createMemoryApi(authorizedFetch) {
@@ -2049,7 +2146,8 @@ function createMemoryApi(authorizedFetch) {
       return request("/settings", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) }, decodeSettings);
     },
     getWorkspaces: (signal) => request("/workspaces", { signal }, decodeCatalog),
-    getFile: (workspaceId, fileName, signal) => request(`/file?${new URLSearchParams({ workspaceId, fileName })}`, { signal }, decodePreview)
+    getFile: (workspaceId, fileName, signal) => request(`/file?${new URLSearchParams({ workspaceId, fileName })}`, { signal }, decodePreview),
+    getNativePreview: (workspaceId, fileName, signal) => request(`/file?${new URLSearchParams({ workspaceId, fileName, nativeTarget: "1" })}`, { signal }, decodeNativePreview)
   };
 }
 
@@ -2086,6 +2184,93 @@ function createDshMemoryApi(connection, environment = globalThis) {
     getFile: (id, name, signal) => {
       assertLocal();
       return api.getFile(id, name, signal);
+    },
+    getNativePreview: (id, name, signal) => {
+      assertLocal();
+      return api.getNativePreview(id, name, signal);
+    }
+  };
+}
+
+// src/client/editor.js
+var fail = (code) => new MemoryClientError(code, code);
+var filenameOK = (name) => typeof name === "string" && name.endsWith(".md") && !/[\\/:\u0000-\u001f\u007f]/u.test(name);
+var workspaceOK = (id) => typeof id === "string" && /^[a-z0-9._-]+-[a-f0-9]{16}$/u.test(id);
+function targetPath(preview, id, name) {
+  const target = preview?.nativeTarget;
+  if (!workspaceOK(id) || !filenameOK(name) || target?.workspaceId !== id || target.fileName !== name || typeof target.absolutePath !== "string") throw fail("EDITOR_TARGET_INVALID");
+  const p = target.absolutePath;
+  if (/[\u0000-\u001f\u007f]/u.test(p) || !/^\/(?!\/)/u.test(p) && !/^[a-z]:[\\/]/iu.test(p)) throw fail("EDITOR_TARGET_INVALID");
+  const normalized = p.replaceAll("\\", "/");
+  if (normalized.slice(1).includes("//") || normalized.split("/").some((x2) => x2 === "." || x2 === "..") || !normalized.endsWith(`/memories/projects/${id}/memory/${name}`)) throw fail("EDITOR_TARGET_INVALID");
+  return p;
+}
+function createNoteEditors({ connection, getSessionRemote, getNativePreview, environment = globalThis }) {
+  const win = environment.window;
+  const gen = () => connection?.generation?.getSnapshot?.();
+  function desktop() {
+    return !!win && win.top === win && win.location?.protocol === "dsh-app:" && win.location?.hostname === "app" && win.location?.port === "" && environment.__DSH_TRANSPORT__?.ownsHost === true && win.dshDesktop?.protocolVersion === 1 && typeof win.dshDesktop?.fileActions?.save === "function" && connection.isLoopback === true;
+  }
+  function surface() {
+    if (!desktop()) return null;
+    const remote = getSessionRemote();
+    const generation = gen();
+    if (!Number.isSafeInteger(generation?.id) || !remote || ["canOpenWorkspacePath", "workspacePathApplications", "openWorkspacePath"].some((k2) => typeof remote[k2] !== "function")) return null;
+    return { generation, remote };
+  }
+  const check = (s, signal) => {
+    signal.throwIfAborted();
+    if (!desktop() || !s || gen() !== s.generation || getSessionRemote() !== s.remote) throw fail("EDITOR_SURFACE_CHANGED");
+  };
+  function gesture(event) {
+    if (!win?.MouseEvent || !(event instanceof win.MouseEvent) || event.type !== "click" || event.isTrusted !== true || event.target?.ownerDocument !== win.document || win.navigator?.userActivation?.isActive !== true) throw fail("EDITOR_GESTURE_REQUIRED");
+  }
+  return {
+    generation: () => surface()?.generation?.id ?? null,
+    subscribe: (cb) => connection?.generation?.subscribe?.(cb) ?? (() => {
+    }),
+    async available(signal) {
+      const s = surface();
+      if (!s) return false;
+      try {
+        const r = await s.remote.canOpenWorkspacePath();
+        check(s, signal);
+        return r?.ok === true && r.value === true;
+      } catch {
+        signal.throwIfAborted();
+        return false;
+      }
+    },
+    async choices({ id, name, preview, event, signal }) {
+      const s = surface();
+      check(s, signal);
+      gesture(event);
+      if (!workspaceOK(id) || !filenameOK(name)) throw fail("EDITOR_TARGET_INVALID");
+      const validate = async (sig) => {
+        check(s, sig);
+        const value = await getNativePreview(id, name, sig);
+        check(s, sig);
+        if (value.updatedAt !== preview.updatedAt || value.content !== preview.content) throw fail("FILE_CHANGED");
+        return targetPath(value, id, name);
+      };
+      const path = await validate(signal);
+      const response = await s.remote.workspacePathApplications({ path }, signal);
+      check(s, signal);
+      if (!response?.ok || !Array.isArray(response.value)) throw fail("EDITOR_QUERY_FAILED");
+      const apps = /* @__PURE__ */ new Set();
+      return response.value.map((app) => {
+        if (!app || typeof app.id !== "string" || !app.id || apps.has(app.id) || typeof app.name !== "string" || !app.name.trim()) throw fail("EDITOR_QUERY_FAILED");
+        apps.add(app.id);
+        const application = app.id;
+        return { id: application, name: app.name, default: app.default === true, async open(e, sig) {
+          gesture(e);
+          check(s, sig);
+          if (path !== await validate(sig)) throw fail("EDITOR_TARGET_INVALID");
+          const out = await s.remote.openWorkspacePath({ path, application }, sig);
+          check(s, sig);
+          if (!out?.ok || out.value?.opened !== true) throw fail("EDITOR_OPEN_FAILED");
+        } };
+      });
     }
   };
 }
@@ -2110,7 +2295,7 @@ function waitForShared(promise, signal) {
     });
   });
 }
-function createNativeMemoryApi(connection, configForms, environment = globalThis) {
+function createNativeMemoryApi(connection, configForms, environment = globalThis, getSessionRemote = () => void 0) {
   if (!configForms?.get || !configForms?.describe) throw new TypeError("Native DSH ConfigForms is required");
   const form = configForms.get("zcode-memory");
   const mirror = configForms.describe();
@@ -2143,7 +2328,17 @@ function createNativeMemoryApi(connection, configForms, environment = globalThis
       return settings;
     },
     getWorkspaces: files.getWorkspaces,
-    getFile: files.getFile
+    getFile: files.getFile,
+    editors: createNoteEditors({
+      connection,
+      getSessionRemote,
+      environment,
+      getNativePreview(id, name, signal) {
+        const status = accepted();
+        if (!status.local || !status.enabled) throw new MemoryClientError("EDITOR_SURFACE_CHANGED", "File opening is unavailable.");
+        return files.getNativePreview(id, name, signal);
+      }
+    })
   };
 }
 
@@ -2152,14 +2347,22 @@ var inject = ["slots", "connection", "locale", "configForms"];
 var PACKAGE_NAME = "@local/dsh-zcode-memory";
 var NS = "settings.zcodeMemory";
 function apply(ctx) {
-  ctx.effect(() => ctx.locale.register(NS, { zh: { nav: "\u5DE5\u4F5C\u533A\u8BB0\u5FC6" }, en: { nav: "Workspace Memory" } }), "memory settings locale");
+  ctx.effect(() => ctx.locale.register(NS, { zh: { nav: "\u5DE5\u4F5C\u533A\u8BB0\u5FC6", ...editorCopy.zh }, en: { nav: "Workspace Memory", ...editorCopy.en } }), "memory settings locale");
   const t = ctx.locale.bind(NS);
-  const api = createNativeMemoryApi(ctx.connection, ctx.configForms);
+  let sessionRemote;
+  ctx.inject?.(["remote", "remote.session"], (child) => {
+    const remote = child.remote.session;
+    sessionRemote = remote;
+    child.effect(() => () => {
+      if (sessionRemote === remote) sessionRemote = void 0;
+    }, "memory editor remote");
+  });
+  const api = createNativeMemoryApi(ctx.connection, ctx.configForms, globalThis, () => sessionRemote);
   function BoundMemoryConfig(props) {
-    return (0, import_react3.createElement)(MemoryConfig, { ...props, api });
+    return (0, import_react4.createElement)(MemoryConfig, { ...props, api, editorT: t });
   }
   function MemorySettings(props) {
-    return (0, import_react3.createElement)(MemoryConfig, { ...props, view: "page", api });
+    return (0, import_react4.createElement)(MemoryConfig, { ...props, view: "page", api, editorT: t });
   }
   ctx.slots.inject("plugins.bundle.config", () => ctx.slots.register({
     name: "plugins.bundle.config",

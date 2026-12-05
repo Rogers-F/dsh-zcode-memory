@@ -21,7 +21,15 @@ export function installTurnPolicy(ctx, { getState, createUserMessage }) {
   function pendingInput(agent) { return agent.inbox.nextTurn.length > 0 || agent.inbox.nextStep.length > 0; }
   function shouldSkip(agent, turn) {
     const ticket = ticketFor(agent);
-    if (ticket && Number.isSafeInteger(turn) && ticket.turn === turn) return ticket.mode === 'prompt';
+    if (ticket && Number.isSafeInteger(turn) && ticket.turn === turn) {
+      if(ticket.mode==='prompt')return true;
+      // rc.5 PTC-only exposes run_code, not its underlying SDK bindings. Never
+      // run arbitrary code or switch executors to obtain missing permissions.
+      if(!agent.session.requestHeader()?.tools?.some(t=>['write','edit'].includes(t.name.toLowerCase()))) {
+        ticket.unsupportedTools=true;return true;
+      }
+      return false;
+    }
     // The native one-shot runner composes this service; its argv has no memory-bench option.
     return ctx.get('headlessStartup') !== undefined;
   }
@@ -108,6 +116,7 @@ export function installTurnPolicy(ctx, { getState, createUserMessage }) {
     const result = { messageId: t.messageId, turn: t.turn, reason: end.reason, admitted: t.admitted };
     if (end.reason !== 'completed' || !t.admitted) return { ...result, extraction: 'not-scheduled' };
     if (mode === 'prompt') return { ...result, extraction: 'skipped' };
+    if(t.unsupportedTools)return {...result,extraction:'unsupported-tool-surface'};
     const { cursor } = await drainSession(agent, { signal: caller });
     // A no-op/eligibility skip also advances the cursor; never call this proof of a file write.
     // Failure, cancellation and supersession cannot claim success for this boundary.

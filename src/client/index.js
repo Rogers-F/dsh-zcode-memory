@@ -2,6 +2,7 @@
 // Additive native DSH Settings and plugin-detail pages; never replace the GUI shell.
 import { createElement as h } from 'react';
 import { MemoryConfig } from './view.js';
+import { editorCopy } from './editor-view.js';
 import { createNativeMemoryApi } from './native-settings.js';
 
 export const inject = ['slots', 'connection', 'locale', 'configForms'];
@@ -9,12 +10,18 @@ export const PACKAGE_NAME = '@local/dsh-zcode-memory';
 const NS='settings.zcodeMemory';
 
 export function apply(ctx) {
-  ctx.effect(()=>ctx.locale.register(NS,{zh:{nav:'工作区记忆'},en:{nav:'Workspace Memory'}}),'memory settings locale');
+  ctx.effect(()=>ctx.locale.register(NS,{zh:{nav:'工作区记忆',...editorCopy.zh},en:{nav:'Workspace Memory',...editorCopy.en}}),'memory settings locale');
   const t=ctx.locale.bind(NS);
-  const api=createNativeMemoryApi(ctx.connection,ctx.configForms);
-  function BoundMemoryConfig(props) { return h(MemoryConfig,{...props,api}); }
+  // Optional: compact profiles without Session Remote still have their normal read-only viewer.
+  let sessionRemote;
+  ctx.inject?.(['remote','remote.session'],child=>{
+    const remote=child.remote.session;sessionRemote=remote;
+    child.effect(()=>()=>{if(sessionRemote===remote)sessionRemote=undefined;},'memory editor remote');
+  });
+  const api=createNativeMemoryApi(ctx.connection,ctx.configForms,globalThis,()=>sessionRemote);
+  function BoundMemoryConfig(props) { return h(MemoryConfig,{...props,api,editorT:t}); }
   // Settings shell gives {close}, not view/form. Bind page mode explicitly.
-  function MemorySettings(props) { return h(MemoryConfig,{...props,view:'page',api}); }
+  function MemorySettings(props) { return h(MemoryConfig,{...props,view:'page',api,editorT:t}); }
   ctx.slots.inject('plugins.bundle.config',()=>ctx.slots.register({
     name:'plugins.bundle.config',key:PACKAGE_NAME,
   },BoundMemoryConfig));

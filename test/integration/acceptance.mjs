@@ -13,6 +13,8 @@ import './memory-roundtrip.mjs';
 import './compact-index.mjs';
 import './turn-policy.mjs';
 import './identity.mjs';
+import './open-note.mjs';
+import './installed-file-semantics.mjs';
 import './clean-projects.mjs';
 
 const fact = '---\nname: concise\ndescription: Preferred explanation style\nmetadata:\n  type: user\n---\nThe user prefers concise explanations with worked examples.\n';

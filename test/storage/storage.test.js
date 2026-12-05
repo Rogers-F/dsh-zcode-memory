@@ -155,10 +155,11 @@ test('empty or unreadable frozen index grants no read authority and abort still 
   await store.write('MEMORY.md', '<!-- no visible index -->');
   const empty = await store.loadIndexOnce();
   assert.equal(empty.content, ''); assert.equal(empty.readState.size, 0);
-  await writeFile(store.resolve('MEMORY.md'), 'x'.repeat(MEMORY_FILE_MAX_BYTES + 1));
+  const indexPath=store.resolve('MEMORY.md');
+  await rename(indexPath,path.join(store.rootDir,'backup.md'));await mkdir(indexPath);
   const unreadable = createMemoryStorage({ rootDir: store.rootDir });
   const failure = await unreadable.loadIndexOnce();
-  assert.equal(failure.content, ''); assert.equal(failure.readState.size, 0); assert.equal(failure.indexError.code, 'FILE_TOO_LARGE');
+  assert.equal(failure.content, ''); assert.equal(failure.readState.size, 0); assert.equal(failure.indexError.code, 'INVALID_PATH');
   const controller = new AbortController(); controller.abort();
   await assert.rejects(createMemoryStorage({ rootDir: store.rootDir }).loadIndexOnce({ signal: controller.signal }), { name: 'AbortError' });
 });
@@ -179,17 +180,18 @@ test('formatted frozen index keeps raw content but cannot authorize mutation unt
   assert.match(changed.content, /\[B\]/u);
 });
 
-test('explicit Read ranges permit literal edits but cannot authorize a whole-file overwrite', async t => {
+test('ZCode 4.1.2: a fully delivered explicit range permits Write; an intervening change still needs a new Read', async t => {
   const { store } = await fixture(t);
   await store.write('Title.md', 'one\ntwo\nthree');
   const state = store.createReadState();
   const read = await store.read('Title.md', { readState: state, offset: 2, limit: 1 });
   assert.equal(read.content, 'two'); assert.equal(read.isRangeView, true); assert.equal(read.isPartialView, false);
   assert.equal((await store.edit('Title.md', 'three', 'THREE', { readState: state })).content, 'one\ntwo\nTHREE');
-  await assert.rejects(store.write('Title.md', 'overwrite after range edit', { readState: state }), code('READ_REQUIRED'));
-  await store.read('Title.md', { readState: state, offset: 1, limit: 1 });
-  await assert.rejects(store.write('Title.md', 'only the first line', { readState: state }), code('READ_REQUIRED'));
-  assert.equal((await store.read('Title.md')).content, 'one\ntwo\nTHREE');
+  await store.read('Title.md',{readState:state,offset:1,limit:1});
+  assert.equal((await store.write('Title.md','new full content',{readState:state})).content,'new full content');
+  await store.read('Title.md',{readState:state,offset:1,limit:1});
+  await writeFile(store.resolve('Title.md'),'another edit');
+  await assert.rejects(store.write('Title.md','lost update',{readState:state}),code('FILE_CHANGED'));
   await store.read('Title.md', { readState: state });
   assert.equal((await store.write('Title.md', 'new full content', { readState: state })).content, 'new full content');
   await assert.rejects(store.read('title.md'), code('INVALID_PATH'));
@@ -267,12 +269,13 @@ test('abort after temporary data is flushed still prevents the atomic commit', a
   assert.deepEqual(await readdir(store.rootDir), ['a.md']);
 });
 
-test('file limit is exactly 5MiB and catalog rejects case aliases and traversal', async t => {
+test('viewer limit (not runtime IO) is exactly 5MiB and catalog rejects case aliases and traversal', async t => {
   const { store, storageRoot } = await fixture(t);
   await store.write('MEMORY.md', 'index');
   await store.write('small.md', 'small');
   await store.write('limit.md', 'x'.repeat(MEMORY_FILE_MAX_BYTES));
-  await assert.rejects(store.write('large.md', 'x'.repeat(MEMORY_FILE_MAX_BYTES + 1)), code('FILE_TOO_LARGE'));
+  await store.write('large.md','large first line\n'+'x'.repeat(MEMORY_FILE_MAX_BYTES));
+  assert.equal((await store.read('large.md',{limit:1})).content,'large first line');
   await writeFile(path.join(store.rootDir, 'oversize.md'), 'x'.repeat(MEMORY_FILE_MAX_BYTES + 1));
   const catalog = createMemoryCatalog({ storageRoot });
   const [workspace] = await catalog.listWorkspaces();

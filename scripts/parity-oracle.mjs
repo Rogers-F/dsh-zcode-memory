@@ -9,7 +9,10 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const plugin = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const root = path.dirname(plugin), deps = path.join(root, 'upstream-test'), evidence = path.join(root, 'evidence/upstream.json');
+const root=path.dirname(plugin),deps=path.join(root,'upstream-test');
+const reportDir=path.resolve(process.env.ZCODE_ORACLE_EVIDENCE_DIR??path.join(root,'evidence'));
+assert.ok(reportDir===path.join(root,'evidence')||reportDir.startsWith(path.join(root,'evidence')+path.sep),'report must remain inside the isolation evidence directory');
+const evidence=path.join(reportDir,'upstream.json');
 const pinned = 'a4b4445141eb7d3b3e99eada9292775383bfc44e';
 const args = process.argv.slice(2);
 if (args.length && (args.length !== 2 || args[0] !== '--upstream')) throw Error('Usage: node plugin/scripts/parity-oracle.mjs [--upstream CHECKOUT]');

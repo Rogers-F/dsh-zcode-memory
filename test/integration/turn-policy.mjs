@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { readFile, writeFile } from 'node:fs/promises';
-import {createHarness, isAgentLoopRequest, createUserMessage} from './runtime.mjs';
+import { readFile, writeFile, mkdtemp, mkdir, realpath } from 'node:fs/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { watch } from 'node:fs';
+import {createHarness, isAgentLoopRequest, createUserMessage, installed, pluginEntry} from './runtime.mjs';
 const { CommandRuntime }=await import('@deepseek-ai/dsh-commands');
 const {provideCmdline}=await import('@deepseek-ai/dsh-cmdline');
 const headlessStartup=await import('@deepseek-ai/dsh-headless/startup');
@@ -112,4 +116,73 @@ test('real commands report refused disabled bench and do not equate background f
     assert.equal(response.result.kind,'error');assert.match(response.result.text,/completed.*unconfirmed/);
     await a.whenIdle();assert.equal(active.inspect(a.id).cursor,undefined);
   }finally{await h.close();}
+});
+
+
+// Run the real shipped dsh entry in two isolated OS processes. The only
+// test-specific layer adds a scripted model and the opt-in fixture module;
+// do not replace the SDK/one-shot runner, native tool executor or policies.
+test('independent compatibility CLI uses the real SDK, waits for a local memory file and rejects disabled memory', {timeout:40000}, async()=>{
+  const root=await mkdtemp(path.join(process.env.DSH_INTEGRATION_TEMP,'bench-cli-'));
+  const cwd=path.join(root,'empty'),home=path.join(root,'home'),temp=path.join(root,'temp');
+  for(const dir of [cwd,home,temp])await mkdir(dir);
+  const model=path.join(root,'model.mjs');
+  const llmUrl=pathToFileURL(path.join(installed,'node_modules/@deepseek-ai/dsh-llm/lib/index.js')).href;
+  // Per-process test fixture only: the raw candidate is not an installed SDK
+  // bundle, so resolve its declared DSH peers against the real ASAR once.
+  const fixtureEntry=path.join(root,'memory-fixture.mjs');
+  await writeFile(fixtureEntry,`import {registerHooks,createRequire} from 'node:module';import {pathToFileURL} from 'node:url';
+const anchor=createRequire(${JSON.stringify(path.join(installed,'package.json'))});let resolving=false;
+registerHooks({resolve(spec,context,next){if(!resolving&&spec.startsWith('@deepseek-ai/')&&context.parentURL?.startsWith(${JSON.stringify(new URL('.',pluginEntry).href)})){resolving=true;try{return {url:pathToFileURL(anchor.resolve(spec)).href,shortCircuit:true};}finally{resolving=false;}}return next(spec,context);}});
+export const {apply,Config,name,inject,getController}=await import(${JSON.stringify(pluginEntry)});`);
+  const enteredFile=path.join(root,'interrupt-entered');
+  await writeFile(model, `import {LlmAdapter,isAgentLoopRequest} from ${JSON.stringify(llmUrl)};import {writeFile} from 'node:fs/promises';
+export const name='bench-fixture-model'; export const inject=['llm'];
+export function apply(ctx){ let writes=0;ctx.llm.registerAdapter(['bench-fixture'],new class extends LlmAdapter {
+async *stream(r){if(!isAgentLoopRequest(r)&&r.messages.flatMap(m=>m.content??[]).some(b=>b.text==='Hold this synthetic extraction.')){await writeFile(${JSON.stringify(enteredFile)},String(process.pid));if(!r.signal.aborted)await new Promise(ok=>r.signal.addEventListener('abort',ok,{once:true}));yield {type:'finish',reason:{kind:'aborted'}};return;}if(!isAgentLoopRequest(r)&&++writes===1){
+const m=r.messages.flatMap(m=>m.content??[]).map(b=>b.text??'').join(' ').match(/persistent file-based memory at .([^\\x60]+)\\x60/);
+if(!m)throw Error('expected memory path');
+yield {type:'tool-call-delta',index:0,id:'write-cli-proof',name:'write',argumentsDelta:JSON.stringify({file_path:m[1]+'/cli-proof.md',content:'Synthetic SDK receipt.'})};
+yield {type:'finish',reason:{kind:'tool-calls'}};
+}else{yield {type:'text-delta',index:0,text:isAgentLoopRequest(r)?'Synthetic foreground answer.':'Done.'};yield {type:'finish',reason:{kind:'stop'}};}}
+});}`);
+  // Private test HOME; load the model fixture for both profiles while keeping
+  // the executable's production grammar and arguments completely unchanged.
+  const dshHome=path.join(home,'.dsh');await mkdir(dshHome);
+  const layer=path.join(dshHome,'cordis.patch.yml');
+  const json=JSON.stringify;
+  const configure=(enabled,ptc=false)=>writeFile(layer,`- id: agent-default-model
+  config: {provider: bench-fixture, model: scripted}
+- insert:
+    - id: bench-fixture-model
+      name: ${json(model)}
+    - id: zcode-memory
+      name: ${json(fixtureEntry)}
+      config: {enabled: ${enabled}}
+${ptc?"- id: tool-executor-native\n  disabled: true\n- id: tool-executor-ptc\n  disabled: false\n":""}`);
+  const bin=path.join(path.dirname(path.dirname(fileURLToPath(pluginEntry))),'bin','dsh-zcode-memory.mjs');
+  const env={PATH:process.env.PATH,HOME:home,USERPROFILE:home,TMPDIR:temp,DSH_HOME:path.join(home,'.dsh'),DSH_AGENTS_HOME:path.join(home,'.agents'),DSH_TELEMETRY_DISABLED:'1',DSH_NODE_EXECUTABLE:process.execPath,DSH_INSTALL_DIR:path.join(installed,'node_modules','@deepseek-ai','dsh'),ELECTRON_RUN_AS_NODE:'1'};
+  const exec=promisify(execFile);
+  const run=(bench,task='Remember this synthetic SDK convention.')=>exec(process.execPath,[bin,'--prompt',task,...(bench?['--memory-bench','--json']:[])],{cwd,env,timeout:16000,maxBuffer:1024*1024});
+  await configure(true);
+  const {resolveProjectMemoryRoot}=await import(new URL('./storage.js',pluginEntry));const library=resolveProjectMemoryRoot({storageRoot:path.join(env.DSH_HOME,'zcode-memory'),workspacePath:await realpath(cwd)});
+  const ordinary=await run(false);assert.equal(ordinary.stdout.trim(),'Synthetic foreground answer.');
+  await assert.rejects(readFile(path.join(library,'cli-proof.md')),{code:'ENOENT'});
+  const success=await run(true);const parsed=JSON.parse(success.stdout);
+  assert.equal(parsed.reason,'completed');assert.equal(parsed.extraction,'settled');assert.equal(parsed.response,'Synthetic foreground answer.');
+  assert.match(parsed.sessionId,/^session-memory-bench-/);
+  assert.equal(await readFile(path.join(library,'cli-proof.md'),'utf8'),'Synthetic SDK receipt.');
+  await configure(false);await assert.rejects(run(true),e=>e.code===1 && /没有启用|未启用|disabled/u.test(e.stderr));
+  await configure(true,true);await assert.rejects(run(true),e=>e.code===1 && JSON.parse(e.stdout).extraction==='unsupported-tool-surface');
+  // No timer race: the fixture reports the *child* pid only after the real
+  // extraction has entered and is awaiting abort. SIGINT only the wrapper.
+  await configure(true);const ready=Promise.withResolvers();
+  const watcher=watch(root,(kind,n)=>{if(String(n)===path.basename(enteredFile))ready.resolve();});
+  const pending=run(true,'Hold this synthetic extraction.');pending.catch(()=>{});
+  let timer;
+  try{
+    await Promise.race([ready.promise,pending.then(()=>{throw Error('unexpected early completion');}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('fixture did not reach extraction')),10000);})]);
+    pending.child.kill('SIGINT');await assert.rejects(pending,e=>e.code===130);
+    const pid=Number(await readFile(enteredFile,'utf8'));assert.ok(Number.isSafeInteger(pid)&&pid>0);assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});
+  }finally{watcher.close();clearTimeout(timer);if(pending.child.exitCode===null && pending.child.signalCode===null)pending.child.kill('SIGTERM');await pending.catch(()=>{});}
 });

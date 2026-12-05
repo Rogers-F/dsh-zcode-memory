@@ -71,14 +71,14 @@ There is **no automatic Dream trigger**. The explicit call preserves 24-hour con
 
 ## Source behavior that is easy to misstate
 
-1. The portable engine defaults to the upstream three-whitespace-word prose gate. Since 0.2.1 the DSH adapter also recognizes at least three ICU word segments in a real user message containing Han characters. It marks the part without changing the original text sent to the model; synthetic reminders do not become eligible.
+1. The portable engine defaults to the upstream three-whitespace-word prose gate. Only in opt-in enhanced-zh mode in 0.4.0, the DSH adapter also recognizes at least three ICU word segments in a real user message containing Han characters. It marks the part without changing the original text sent to the model; synthetic reminders do not become eligible.
 1b. Since v4.0.0 the `~N messages` count excludes hidden reminder records (DSH: user messages whose `source.kind` is `runtime-context` or `agent-instructions`) while still counting interrupt markers. 3.16.1 counted both, which overstated the window.
 2. A direct Write/Edit tool part skips extraction even when that tool attempt failed. The source does not inspect tool success.
 3. Dream `filesTouched` records policy-permitted mutation attempts, including executor errors. It is **not** a count of confirmed committed writes.
 4. Semantic recall preserves duplicate filenames and selection order. Filtering happens before its five-item slice.
 5. 61440 characters is a prefetch **start gate**, not a hard cap: one final selected batch may overshoot it.
 6. **Intentional safety divergence, approved by the lead:** the source marks even truncated recalled previews `isPartialView: false` while retaining a `limit`. With an unchanged revision, its Write handler can therefore overwrite a file after only a truncated recalled view. This port instead marks a limited recall as partial: both Write and Edit require a subsequent explicit Read that is not a partial synthesized preview. This is not bug-for-bug equivalence. The production semantic branch remains disabled.
-7. Storage intentionally adds exact path casing, no symlink aliases/path traversal, a 5 MiB file cap and the DSH-specific sensitive `.dsh` segment. A lowercase `.md` extension is required, but an exactly cased `Title.md` is allowed, matching the source. Upstream manifests can follow file symlinks; these safety hardenings are not claimed byte-for-byte equivalence.
+7. Storage intentionally adds exact path casing, no out-of-bank link reads or alias mutations/path traversal, a 5 MiB viewer cap and the DSH-specific sensitive `.dsh` segment. A lowercase `.md` extension is required, but an exactly cased `Title.md` is allowed, matching the source. Manifests can follow regular file links *inside* the memory root; these safety hardenings are not claimed byte-for-byte equivalence.
 8. The source Dream prompt mentions CLAUDE.md and a logs layout; the prompt is retained verbatim. No transcript directory is invented by the engine; the host must supply an appropriate transcript Adapter before explicit Dream execution.
 
 ## Verification

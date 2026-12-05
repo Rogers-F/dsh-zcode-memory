@@ -42,5 +42,6 @@ export function createDshMemoryApi(connection, environment = globalThis) {
     setSettings: async (value, signal) => localSettings(await api.setSettings(value, signal)),
     getWorkspaces: (signal) => { assertLocal(); return api.getWorkspaces(signal); },
     getFile: (id, name, signal) => { assertLocal(); return api.getFile(id, name, signal); },
+    getNativePreview: (id,name,signal) => { assertLocal();return api.getNativePreview(id,name,signal); },
   };
 }

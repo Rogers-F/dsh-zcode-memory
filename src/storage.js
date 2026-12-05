@@ -12,6 +12,7 @@
  * Errors have stable codes; calls propagate failures instead of claiming success.
  */
 import path from 'node:path';
+import { constants as bufferLimits } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, lstatSync, readdirSync, renameSync, unlinkSync } from 'node:fs';
 import { lstat, mkdir, open, readdir, realpath, unlink, utimes } from 'node:fs/promises';
@@ -37,7 +38,9 @@ export const MEMORY_INDEX_CHARACTER_LIMIT = 25_000;
 // 被截掉的第一行的预览上限（含省略号）。
 const OMITTED_LINE_PREVIEW_MAX_CHARS = 80;
 const OMITTED_LINE_PREVIEW_ELLIPSIS = '…';
+// Viewer limit, not a runtime Write/Edit limit.
 export const MEMORY_FILE_MAX_BYTES = 5 * 1024 * 1024;
+const RUNTIME_TEXT_MAX_BYTES = bufferLimits.MAX_STRING_LENGTH;
 export const MEMORY_RECALL_TYPES = Object.freeze(['user', 'feedback', 'project', 'reference']);
 const MANIFEST_FILE_LIMIT = 200;
 const MANIFEST_PREVIEW_LINE_LIMIT = 30;
@@ -232,6 +235,19 @@ function resolveStorePath(rootDir, filePath, internal = false) {
   if (!(internal ? relative === DREAM_LOCK_FILE : validMemoryRelative(relative))) throw failure('INVALID_PATH', 'Only contained lowercase .md memory files are allowed');
   return target;
 }
+// Resolve only the last path component, and only to an ordinary note inside this bank.
+async function runtimeReadTarget(rootDir, filePath) {
+  const target=resolveStorePath(rootDir,filePath);
+  await plainDirectories(path.dirname(target));
+  const info=await lstat(target).catch(e=>{if(isMissing(e))throw failure('FILE_NOT_FOUND','Memory file was not found',e);throw e;});
+  if(!info.isSymbolicLink())return target;
+  const file=path.basename(target);
+  const exact=(await readdir(path.dirname(target))).filter(n=>n.toLowerCase()===file.toLowerCase());
+  if(exact.length!==1||exact[0]!==file)throw failure('INVALID_PATH','Memory alias casing is ambiguous');
+  const resolved=await realpath(target);
+  if(!validMemoryRelative(memoryFileRelativePath(rootDir,resolved)))throw failure('INVALID_PATH','Linked note must remain in this memory root');
+  await validatePath(rootDir,resolved);return resolved;
+}
 async function validatePath(rootDir, target, { allowMissing = false } = {}) {
   await plainDirectories(rootDir, allowMissing);
   const relative = memoryFileRelativePath(rootDir, target);
@@ -273,7 +289,7 @@ function snapshotKey(stat) { return [stat.dev, stat.ino, stat.size, stat.mtimeNs
 function sameSnapshot(a, b) { return Boolean(a && b && snapshotKey(a) === snapshotKey(b)); }
 
 /** Read from a verified handle, bounded before allocation and after concurrent growth. */
-export async function readMemoryFileFromStableHandle({ rootDir, filePath, signal, maxBytes = MEMORY_FILE_MAX_BYTES }) {
+export async function readMemoryFileFromStableHandle({ rootDir, filePath, signal, maxBytes = MEMORY_FILE_MAX_BYTES, manifestHead = false }) {
   checkAbort(signal);
   let handle;
   try {
@@ -285,24 +301,33 @@ export async function readMemoryFileFromStableHandle({ rootDir, filePath, signal
     await validatePath(rootDir, filePath);
     const after = await lstat(filePath, { bigint: true });
     if (!opened.isFile() || !sameSnapshot(before, opened) || !sameSnapshot(opened, after)) throw failure('FILE_CHANGED', 'Memory file changed during read');
-    if (opened.size > BigInt(maxBytes)) throw failure('FILE_TOO_LARGE', 'Memory file exceeds the 5 MiB limit');
-    const buffer = Buffer.alloc(Math.min(Number(opened.size) + 1, maxBytes + 1));
-    let length = 0;
-    while (length < buffer.length) {
+    if(!manifestHead && opened.size>BigInt(maxBytes))throw failure('FILE_TOO_LARGE',`Memory text exceeds the ${maxBytes}-byte operation limit`);
+    // Bound each syscall and allocation; do not preallocate a stat-sized buffer.
+    const buffer=Buffer.alloc(Math.min(64*1024,Number(opened.size)+1));
+    const digest=createHash('sha256'),decoder=new TextDecoder('utf-8',{ignoreBOM:true});
+    const pieces=[];let length=0,lineBreaks=0;
+    while(length<=Number(opened.size)){
       checkAbort(signal);
-      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
-      if (!bytesRead) break;
-      length += bytesRead;
+      const {bytesRead}=await handle.read(buffer,0,Math.min(buffer.length,Number(opened.size)+1-length),length);
+      if(!bytesRead)break;
+      const bytes=buffer.subarray(0,bytesRead);digest.update(bytes);
+      pieces.push(decoder.decode(bytes,{stream:true}));length+=bytesRead;
+      if(manifestHead){
+        for(const byte of bytes)if(byte===10)lineBreaks++;
+        if(lineBreaks>=MANIFEST_PREVIEW_LINE_LIMIT||length>=MEMORY_FILE_MAX_BYTES)break;
+      }
     }
     const final = await handle.stat({ bigint: true });
     await validatePath(rootDir, filePath);
     const finalPath = await lstat(filePath, { bigint: true });
     if (!sameSnapshot(opened, final) || !sameSnapshot(final, finalPath)) throw failure('FILE_CHANGED', 'Memory file changed during read');
-    if (length > maxBytes || final.size > BigInt(maxBytes)) throw failure('FILE_TOO_LARGE', 'Memory file exceeds the 5 MiB limit');
+    if(!manifestHead&&length!==Number(opened.size))throw failure('FILE_CHANGED','File length changed during read');
     checkAbort(signal);
-    const bytes = buffer.subarray(0, length);
-    const revisionId = hash(`${snapshotKey(final)}:${hash(bytes)}`);
-    return { content: bytes.toString('utf8'), path: filePath, filePath, updatedAt: Number(final.mtimeNs) / 1e6, mtimeMs: Number(final.mtimeNs) / 1e6, sizeBytes: Number(final.size), revisionId, revision: { id: revisionId }, snapshot: snapshotKey(final) };
+    pieces.push(decoder.decode());
+    // Prefix reads are manifest metadata only; never use them as write capabilities.
+    if(manifestHead)return {content:pieces.join('').split('\n',MANIFEST_PREVIEW_LINE_LIMIT).join('\n'),mtimeMs:Number(final.mtimeNs)/1e6};
+    const revisionId=hash(`${snapshotKey(final)}:${digest.digest('hex')}`);
+    return { content: pieces.join(''), path: filePath, filePath, updatedAt: Number(final.mtimeNs) / 1e6, mtimeMs: Number(final.mtimeNs) / 1e6, sizeBytes: Number(final.size), revisionId, revision: { id: revisionId }, snapshot: snapshotKey(final) };
   } catch (error) {
     if (isMissing(error)) throw failure('FILE_NOT_FOUND', 'Memory file was not found', error);
     if (error?.code === 'ELOOP') throw failure('INVALID_PATH', 'Memory symlink was refused', error);
@@ -334,13 +359,13 @@ async function serialized(key, action) {
   mutationQueues.set(key, running);
   try { return await running; } finally { if (mutationQueues.get(key) === running) mutationQueues.delete(key); }
 }
-async function optionalRead(rootDir, target, signal) {
-  try { return await readMemoryFileFromStableHandle({ rootDir, filePath: target, signal }); }
+async function optionalRead(rootDir,target,signal,maxBytes=MEMORY_FILE_MAX_BYTES) {
+  try { return await readMemoryFileFromStableHandle({rootDir,filePath:target,signal,maxBytes}); }
   catch (error) { if (isMissing(error)) return undefined; throw error; }
 }
 async function atomicCommit(rootDir, target, content, expected, signal) {
   checkAbort(signal);
-  if (Buffer.byteLength(content, 'utf8') > MEMORY_FILE_MAX_BYTES) throw failure('FILE_TOO_LARGE', 'Memory file exceeds the 5 MiB limit');
+  if(Buffer.byteLength(content,'utf8')>RUNTIME_TEXT_MAX_BYTES)throw failure('FILE_TOO_LARGE','Memory text exceeds the runtime string capacity');
   await validatePath(rootDir, target, { allowMissing: true });
   await ensureDirectory(path.dirname(target), signal);
   const temporary = path.join(path.dirname(target), `.memory-tmp-${randomUUID()}`);
@@ -374,15 +399,16 @@ export function createMemoryStorage(input) {
     createReadState,
     ensure: ({ signal } = {}) => ensureDirectory(rootDir, signal),
     resolve(filePath) { return resolveStorePath(rootDir, filePath); },
+    readTarget:filePath=>runtimeReadTarget(rootDir,filePath),
     async read(filePath, options = {}) {
-      const target = resolveStorePath(rootDir, filePath);
+      const target=await runtimeReadTarget(rootDir,filePath);
       const { offset, limit, signal, readState } = options;
       if (offset !== undefined && (!Number.isInteger(offset) || offset < 1) || limit !== undefined && (!Number.isInteger(limit) || limit < 1)) throw failure('INVALID_RANGE', 'Read offset/limit must be positive integers');
-      const result = await readMemoryFileFromStableHandle({ rootDir, filePath: target, signal });
+      const result = await readMemoryFileFromStableHandle({rootDir,filePath:target,signal,maxBytes:RUNTIME_TEXT_MAX_BYTES});
       const lines = result.content.split('\n');
       const start = (offset ?? 1) - 1;
       const isRangeView = start > 0 || limit !== undefined && limit < lines.length;
-      // Explicit ranges permit a targeted Edit, never a whole-file replacement.
+      // A completed explicit range counts as a Read (ZCode 4.1.2).
       // Transformed/byte-truncated output is separately marked partial by the tool bridge.
       const viewed = { ...result, content: offset !== undefined || limit !== undefined ? lines.slice(start, limit === undefined ? undefined : start + limit).join('\n') : result.content, totalLines: lines.length, isRangeView, isPartialView: false };
       rememberRead(readState, viewed, offset, limit);
@@ -414,10 +440,8 @@ export function createMemoryStorage(input) {
       if (typeof content !== 'string') throw new TypeError('Memory content must be a string');
       return serialized(stateKey(target), async () => {
         checkAbort(options.signal);
-        const current = await optionalRead(rootDir, target, options.signal);
-        if (current && requireRead(options.readState, current).isRangeView) {
-          throw failure('READ_REQUIRED', 'Read the complete memory file before replacing it with Write');
-        }
+        const current=await optionalRead(rootDir,target,options.signal,RUNTIME_TEXT_MAX_BYTES);
+        if(current)requireRead(options.readState,current);
         const sessionId = options.sessionId ?? input.sessionId;
         const stamped = sessionId ? stampMemoryOriginSessionId({ content, filePath: target, memoryRoot: rootDir, sessionId }) : content;
         await atomicCommit(rootDir, target, stamped, current, options.signal);
@@ -430,7 +454,7 @@ export function createMemoryStorage(input) {
       if (typeof oldString !== 'string' || !oldString || typeof newString !== 'string') throw failure('INVALID_EDIT', 'Edit requires a nonempty literal old string and a replacement string');
       return serialized(stateKey(target), async () => {
         checkAbort(options.signal);
-        const current = await readMemoryFileFromStableHandle({ rootDir, filePath: target, signal: options.signal });
+        const current=await readMemoryFileFromStableHandle({rootDir,filePath:target,signal:options.signal,maxBytes:RUNTIME_TEXT_MAX_BYTES});
         const prior = requireRead(options.readState, current);
         const occurrences = current.content.split(oldString).length - 1;
         if (!occurrences || !options.replaceAll && occurrences !== 1) throw failure('EDIT_MATCH', 'Edit text must match exactly once unless replaceAll is true');
@@ -452,7 +476,7 @@ export function createMemoryStorage(input) {
     remove(filePath, options = {}) {
       const target = resolveStorePath(rootDir, filePath);
       return serialized(stateKey(target), async () => {
-        const current = await readMemoryFileFromStableHandle({ rootDir, filePath: target, signal: options.signal });
+        const current=await readMemoryFileFromStableHandle({rootDir,filePath:target,signal:options.signal,maxBytes:RUNTIME_TEXT_MAX_BYTES});
         const final = validateCommitPath(rootDir, target);
         if (!final || snapshotKey(final) !== current.snapshot) throw failure('FILE_CHANGED', 'Memory changed before removal');
         checkAbort(options.signal);
@@ -472,7 +496,7 @@ export function createMemoryStorage(input) {
   return Object.freeze(store);
 }
 
-async function listMemoryFiles(rootDir, { query = '', signal, recursive = true } = {}) {
+async function listMemoryFiles(rootDir, { query = '', signal, recursive = true, includeFileLinks = false } = {}) {
   checkAbort(signal);
   try { await plainDirectories(rootDir); } catch (error) { if (isMissing(error)) return []; throw error; }
   const results = [];
@@ -482,16 +506,17 @@ async function listMemoryFiles(rootDir, { query = '', signal, recursive = true }
     const entries = await readdir(directory, { withFileTypes: true });
     for (const entry of entries) {
       checkAbort(signal);
-      if (entry.isSymbolicLink()) continue;
+      if (entry.isSymbolicLink() && !includeFileLinks) continue;
       const filePath = path.join(directory, entry.name);
       const relative = memoryFileRelativePath(rootDir, filePath);
       if (!validRelative(relative)) continue;
       if (entries.filter(other => other.name.toLowerCase() === entry.name.toLowerCase()).length > 1) continue;
       if (entry.isDirectory()) { if (recursive) await visit(filePath); continue; }
-      if (!entry.isFile() || !validMemoryRelative(relative) || !relative.toLowerCase().includes(query.toLowerCase())) continue;
+      if (!(entry.isFile() || includeFileLinks && entry.isSymbolicLink()) || !validMemoryRelative(relative) || !relative.toLowerCase().includes(query.toLowerCase())) continue;
       try {
-        await validatePath(rootDir, filePath);
-        const stat = await lstat(filePath);
+        const actual=entry.isSymbolicLink()?await runtimeReadTarget(rootDir,filePath):filePath;
+        await validatePath(rootDir, actual);
+        const stat=await lstat(actual);
         results.push({ name: relative.split(path.sep).join('/'), filename: relative.split(path.sep).join('/'), filePath, kind: entry.name === MEMORY_INDEX_FILE_NAME ? 'index' : 'item', size: stat.size, sizeBytes: stat.size, updatedAt: stat.mtimeMs, mtimeMs: stat.mtimeMs });
       } catch (error) { if (!isMissing(error) && error.code !== 'INVALID_PATH') throw error; }
     }
@@ -512,12 +537,16 @@ function parseMemoryFrontmatter(content) {
 }
 export async function scanMemoryManifest({ rootDir, signal }) {
   try {
-    const files = (await listMemoryFiles(rootDir, { signal })).filter(entry => entry.kind !== 'index');
-    const entries = await Promise.allSettled(files.map(async entry => {
-      const result = await readMemoryFileFromStableHandle({ rootDir, filePath: entry.filePath, signal });
-      return { filePath: entry.filePath, filename: entry.filename, mtimeMs: result.mtimeMs,
-        ...parseMemoryFrontmatter(result.content.split('\n').slice(0, MANIFEST_PREVIEW_LINE_LIMIT).join('\n')) };
-    }));
+    const files=(await listMemoryFiles(rootDir,{signal,includeFileLinks:true})).filter(e=>e.kind!=='index');
+    const entries=[];
+    for(let i=0;i<files.length;i+=8){
+      checkAbort(signal);
+      entries.push(...await Promise.allSettled(files.slice(i,i+8).map(async entry=>{
+        const target=await runtimeReadTarget(rootDir,entry.filePath);
+        const result=await readMemoryFileFromStableHandle({rootDir,filePath:target,signal,manifestHead:true});
+        return {filePath:entry.filePath,filename:entry.filename,mtimeMs:result.mtimeMs,...parseMemoryFrontmatter(result.content)};
+      })));
+    }
     checkAbort(signal);
     return entries.filter(entry => entry.status === 'fulfilled').map(entry => entry.value).sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, MANIFEST_FILE_LIMIT);
   } catch (error) {
@@ -584,14 +613,14 @@ export function createMemoryCatalog({ storageRoot, remote = false }) {
       }
       return workspaces.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
     },
-    async readFile(workspaceId, fileName, { signal } = {}) {
+    async readFile(workspaceId, fileName, { signal, nativeTarget = false } = {}) {
       checkAbort(signal);
       try {
         if (typeof fileName !== 'string' || /[\\/]/u.test(fileName) || !validMemoryRelative(fileName)) throw failure('INVALID_PATH', 'Catalog accepts only a top-level memory filename');
         const rootDir = await workspaceRoot(workspaceId);
         const target = resolveStorePath(rootDir, fileName);
         const { content, updatedAt } = await readMemoryFileFromStableHandle({ rootDir, filePath: target, signal });
-        return { content, updatedAt };
+        return { content, updatedAt, ...(nativeTarget === true ? {nativeTarget:{workspaceId,fileName,absolutePath:target}} : {}) };
       } catch (error) { if (isMissing(error)) throw failure('FILE_NOT_FOUND', 'Memory file was not found', error); throw error; }
     },
   });

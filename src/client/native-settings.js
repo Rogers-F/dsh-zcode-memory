@@ -2,6 +2,7 @@
 // DSH 0.2.2-rc.5 native ConfigForms Adapter. Only the shared Host form owns enabled.
 // Files use the existing authenticated Connection RPC/HTTP Adapter; no second settings store.
 import { createDshMemoryApi } from './transport.js';
+import { createNoteEditors } from './editor.js';
 import { MemoryClientError } from './model.js';
 
 function waitForShared(promise, signal) {
@@ -15,7 +16,7 @@ function waitForShared(promise, signal) {
   });
 }
 
-export function createNativeMemoryApi(connection, configForms, environment = globalThis) {
+export function createNativeMemoryApi(connection, configForms, environment = globalThis, getSessionRemote = () => undefined) {
   if (!configForms?.get || !configForms?.describe) throw new TypeError('Native DSH ConfigForms is required');
   const form=configForms.get('zcode-memory');
   const mirror=configForms.describe();
@@ -52,5 +53,12 @@ export function createNativeMemoryApi(connection, configForms, environment = glo
     },
     getWorkspaces:files.getWorkspaces,
     getFile:files.getFile,
+    editors:createNoteEditors({connection,getSessionRemote,environment,
+      getNativePreview(id,name,signal){
+        const status=accepted();
+        if(!status.local||!status.enabled)throw new MemoryClientError('EDITOR_SURFACE_CHANGED','File opening is unavailable.');
+        return files.getNativePreview(id,name,signal);
+      },
+    }),
   };
 }

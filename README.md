@@ -4,14 +4,40 @@
 
 **这是行为移植，不是两个宿主的二进制或模型输出完全相同保证。** 已知差异见下方。安装和升级请通过DSH插件页操作。Apache-2.0，独立项目，非 Z.ai/DeepSeek 官方插件。
 
-## 0.3.0 源码对照与干净工作区验收
+## 0.4.0 本机 ZCode 4.1.2 对照
+
+按要求继续使用 **DSH 独立笔记库**，**不做远端设备选择器**。默认改为原版按空白分词（`proseMode: zcode`）；旧版中文增强只有在配置 `enhanced-zh` 时启用。显式要求“记住”时前台仍可以立即写笔记，不受后台三词门槛影响。
+
+用本机安装版和候选插件的真实工具验证了：显式读一行且该范围完整显示、文件未变时，可以整页 Write（会替换未读的尾部，和 ZCode 一样）；宿主自己截断、脱敏或文件已有新修改不能据此覆盖。5 MiB 限制只用于设置页预览；运行时能读超过 5 MiB 的笔记片段。可以读取指向同一本库内普通 Markdown 笔记的文件链接，不允许经链接越界写入或读取其他笔记库。
+
+本地受信 Desktop 客户端可在笔记预览中选择「用本机应用打开…」，由 DSH 自带的原生文件接口打开已经核实的那一份笔记。其他客户端仍只读。没有向浏览器新增“执行本机程序”的接口。
+
+已确认归属的工作副本，新会话默认总是使用源项目库，即使存在旧版副本库。旧笔记保留、绝不自动搬迁或覆盖。需要延续旧版绑定时显式配置 `legacyBindingPolicy: keep`。
+
+新增独立命令入口 `dsh-zcode-memory --prompt "..." --memory-bench`，不是给 DSH 自己新增参数。bench 使用 DSH SDK profile，需要该 profile 安装并启用插件；普通 prompt 使用原有 headless profile。仅安装 Desktop 版不等于已配置 SDK 或全局终端命令。各入口以 `--help` 和 [对照表](<PARITY.md>) 为准。
+
+若要复用现有 ZCode 子助手的记忆声明，可在 Host 配置按文件授权（不是读取 ZCode 笔记库）：
+
+```yaml
+agentProfileSources:
+  userDirectory: /physical/user/agents
+  users:
+    reviewer: { file: review.md, sha256: "<该文件的64位SHA256>" }
+  projects:
+    /absolute/project:
+      reviewer: { file: reviewer.markdown, sha256: "<该文件的64位SHA256>" }
+```
+
+在这个例子中，目标 DSH 子助手和 frontmatter 的名字都必须是 `reviewer`。项目文件在其 `.zcode/agents/` 下，已授权同名项目文件优先于用户文件；摘要或路径不匹配不会偷偷回退到另一库。插件只解释记忆作用域及工具名单，不执行正文或额外提权。详情及尚不能等价的宿主行为见[对照表](<PARITY.md>)。
+
+## 0.3.0 源码对照与干净工作区验收（历史基线）
 
 先用 `/memory-status` 查**这个聊天**的开关和当前库里实际有几个事实文件（索引单独算，不显示私有绝对路径）；插件启用不代表已打开的旧聊天会自动生效。使用 `/memory-skip <正文>` 只跳过一次成功回合后的自动提取；使用 `/memory-bench <正文>` 等这一轮处理完再返回。记住没有命令前缀的自然偏好仍走普通提取。`settled` 表示处理完毕，不表示一定有文件。
 
 真实 DSH 受管 worktree 可复用源项目记忆，旧目录里已有记忆时不自动合并。可信管理员还可以在插件 Host 配置中提供精确绑定（下列绝对路径为示例，不能直接替换用户配置）：
 
 ```yaml
-proseMode: zcode                  # 上游空白三词规则；默认 enhanced-zh 保留已有中文增强
+proseMode: zcode                  # 上游空白三词规则；0.4.0 默认值；需要增强时显式设 enhanced-zh
 projectMemoryBindings:
   /absolute/source: { workspaceIdentity: my-project }
   /absolute/managed-copy: { projectDirectory: /absolute/source }
@@ -26,7 +52,7 @@ agentMemoryProfiles:
     ---
 ```
 
-这些声明**不扩大宿主权限**，不会自动从项目读取 agent 文件。只需本地记忆时不必添加绑定。`zcode` 只控制正文门槛，不是全产品“严格模式”。详见[逐项对照、测试与未支持项](<PARITY.md>)。
+这些内联声明**不扩大宿主权限**；只有另行通过 agentProfileSources 授权才读取具名文件。只需本地记忆时不必添加绑定。`zcode` 只控制正文门槛，不是全产品“严格模式”。详见[逐项对照、测试与未支持项](<PARITY.md>)。
 
 ## 0.2.1 本地工作区记忆修复（历史基线）
 
@@ -102,7 +128,7 @@ agentMemoryProfiles:
 
 ### 保留的上游细节
 
-- 上游以空白切分至少 3 词判定用户正文。插件 0.2.1 同时用中文分词识别含汉字的真实用户正文；例如「我喜欢用蓝色画图。」可进入后台检查，「好」不会。是否值得保存仍由该回合的模型判断。
+- 上游以空白切分至少 3 词判定用户正文。0.4.0 默认遵循这一门槛。如显式启用 enhanced-zh，则同时用中文分词识别含汉字的真实用户正文；例如「我喜欢用蓝色画图。」可进入后台检查，「好」不会。是否值得保存仍由该回合的模型判断。
 - 窗口中出现过直接Write/Edit到记忆目录的尝试就跳过后台提取，即使那次工具失败；这是源行为。
 - 每会话最多一个running和一个latest pending，不堆积FIFO；成功/no-op/skip推进游标，失败和取消不推进。
 - 默认提取最多5次模型请求，末次返回的工具仍执行；辅助请求最多5000输出token，并选择提供方支持的最低reasoning档位。
@@ -160,10 +186,10 @@ $DSH_HOME/zcode-memory/memories/projects/<slug>-<sha256前16位>/memory/
 1. **本地保存不等于本地推理。** 记忆与提取所需上下文会发给该回合所选模型提供方；消耗token，依赖对应账户额度。未启用额外第三方记忆云服务。
 2. 开启记忆授权插件在明确的私有存储目录维护Markdown。前台/后台都走DSH的tool policy与monotonic guards；read-only模式拒绝写入。workspace-write只为这个狭窄应用存储增加例外，不改变普通workspace路径策略。
 3. 后台Windows命令使用有限的虚拟只读/窄删除解释器，不启动任意PowerShell。只接受单条literal-path Get-Content/Get-ChildItem/Get-Item/Test-Path和root内Remove-Item；拒绝管道、脚本、重定向、工作目录重定向和后台脱离任务。POSIX Bash保留移植的上游只读分类器；批准的只读Bash可由DSH原工具执行，未做macOS/Linux实机验收。
-4. 所有记忆 IO 额外应用 5 MiB 限制、符号链接/路径别名校验、稳定句柄与原子提交。读工具因宿主预算而截断时不能据此修改；用户明确只读一段时可用 Edit 作局部替换，但不能整份 Write，局部 Edit 也不会自动得到整份覆盖权限。这比上游更严格。
+4. 设置页预览限 5 MiB；运行时读写不沿用此上限。已请求的显式范围完整返回且 revision 未变时可以整份 Write。自动截断的内容不授写权限；继续核验路径、链接和稳定句柄，以原子方式提交。
 5. 截断的semantic recall被标记partial，不能凭不完整内容覆盖整个文件；源代码存在较宽松行为，本插件没有复制这个数据丢失风险。
 6. 源中将索引包装成可覆盖默认行为的文案未照搬，索引按DSH背景上下文接入；完整上游文本仍保存在来源素材中供对照。
-7. 工具名称按DSH的read/write/edit/pwsh适配；模型请求协议、custom scope的`.dsh`目录与原宿主不同。0.1.4 起本地设置页沿用 ZCode 的文件列表布局；没有 v4 桌面的远端设备开关，开关状态文字、错误重试和页内只读预览也与上游不同。没有承诺模型每次作出同一记忆判断。
+7. 工具名称按DSH的read/write/edit/pwsh适配；模型请求协议、custom scope的`.dsh`目录与原宿主不同。0.1.4 起本地设置页沿用 ZCode 的文件列表布局；没有 v4 桌面的远端设备开关，浏览器只读；本机有原生应用能力时可打开笔记原件。没有承诺模型每次作出同一记忆判断。
 8. 0.3.0 不再向主会话重复写入提取请求、正文、用量和回执，已有旧日志不改动。本会话后台请求、响应、工具调用与失败计数可在 Host controller.inspect(sessionId).activity 查看。
 
 ## 开发和验收

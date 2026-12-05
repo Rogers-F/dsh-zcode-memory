@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import path from 'node:path';
-import { writeFile, unlink } from 'node:fs/promises';
+import { writeFile, rmdir, mkdir, rename } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createHarness, createUserMessage, createVolatile, updateVolatile, isAgentLoopRequest } from './runtime.mjs';
 
@@ -78,12 +78,12 @@ test('rc.5 real condensation refreshes one index; ordinary replacements, failed 
 test('rc.5 successful summary with unreadable index re-announces the last good index, but confirmed removal drops it', async () => {
   const { h, agent, file, compact } = await setup();
   try {
-    await writeFile(file, Buffer.alloc(5 * 1024 * 1024 + 1, 97));
+    await rename(file,path.join(path.dirname(file),'saved-index.md'));await mkdir(file);
     assert.ok(await compact());
     await h.turn(agent, rich);
     expectIndex(h.model.requests.at(-1).messages, 'OLD_INDEX');
     assert.equal(path.resolve(file), path.join(path.resolve(path.dirname(file)), 'MEMORY.md'));
-    await unlink(file);
+    await rmdir(file);
     assert.ok(await compact());
     await h.turn(agent, rich);
     expectIndex(h.model.requests.at(-1).messages, null, 'OLD_INDEX');

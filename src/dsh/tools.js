@@ -93,6 +93,22 @@ export function createMemoryToolBridge({ctx,getState,onTool=()=>{}}) {
       const options={readState,signal:exec.signal,sessionId:exec.agent.session.id};
       if(target&&name==='read'){
         // Keep the actual DSH reader's configured line/byte caps and policy; do not replace it with a 5MiB dump.
+        const canonical=await state.storage.readTarget(target);
+        if(pathKey(canonical)!==pathKey(target)){
+          // Never hand an alias to the native reader. Re-authorize the validated
+          // canonical destination with DSH's own executor and inherited tool set.
+          const id=`memory-read-${randomUUID()}`;
+          // The outer post-execute policy may still redact or reject this read.
+          // Keep the nested observation private instead of promoting either path.
+          background.set(id,{readState:new Map(),workingDirectory:cwd});
+          try{
+            const batch=await ctx.tools.execute({agent:exec.agent,signal:exec.signal,toolSet:exec.toolSet,calls:[{type:'tool-call',id,name:exec.name,arguments:JSON.stringify({...args,file_path:canonical})}]});
+            const result=batch.results.find(r=>r.callId===id)?.result;
+            if(!result)throw new Error('Native reader did not settle');
+            // Do not grant alias mutation authority; alias reads are read-only.
+            return result;
+          }finally{background.delete(id);}
+        }
         const original=await next();
         if(original.isError)return original;
         const window=original.value;

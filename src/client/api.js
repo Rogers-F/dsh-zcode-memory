@@ -34,6 +34,13 @@ export function decodeCatalog(value) {
   return { workspaces };
 }
 
+function decodeNativePreview(value) {
+  const preview=decodePreview(value);
+  const target=value.nativeTarget;
+  if(!isRecord(target)||['workspaceId','fileName','absolutePath'].some(k=>typeof target[k]!=='string'))throw invalid();
+  return {...preview,nativeTarget:{workspaceId:target.workspaceId,fileName:target.fileName,absolutePath:target.absolutePath}};
+}
+
 export function decodePreview(value) {
   if (!isRecord(value) || typeof value.content !== 'string' || !timestamp(value.updatedAt)) throw invalid();
   return { content: value.content, updatedAt: value.updatedAt };
@@ -65,6 +72,7 @@ export function createMemoryRpcApi(rpc) {
     },
     getWorkspaces: signal => request('workspaces', {}, decodeCatalog, signal),
     getFile: (workspaceId, fileName, signal) => request('file', { workspaceId, fileName }, decodePreview, signal),
+    getNativePreview: (workspaceId, fileName, signal) => request('file', { workspaceId, fileName, nativeTarget:true }, decodeNativePreview, signal),
   };
 }
 
@@ -90,5 +98,6 @@ export function createMemoryApi(authorizedFetch) {
     },
     getWorkspaces: (signal) => request('/workspaces', { signal }, decodeCatalog),
     getFile: (workspaceId, fileName, signal) => request(`/file?${new URLSearchParams({ workspaceId, fileName })}`, { signal }, decodePreview),
+    getNativePreview: (workspaceId,fileName,signal) => request(`/file?${new URLSearchParams({workspaceId,fileName,nativeTarget:'1'})}`,{signal},decodeNativePreview),
   };
 }

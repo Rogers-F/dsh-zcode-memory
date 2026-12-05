@@ -12,7 +12,7 @@ import { createMemoryToolBridge,parseMemoryShell } from './dsh/tools.js';
 import { installMemoryRoutes } from './dsh/routes.js';
 import { noteMemoryActivity,memoryActivity } from './dsh/diagnostics.js';
 import { installTurnPolicy } from './dsh/turn-policy.js';
-import { resolveProjectMemoryBinding, resolveAgentMemoryBinding, guardAgentMemoryTools } from './dsh/identity.js';
+import { resolveProjectMemoryBinding, resolveAgentMemoryBinding, resolveDiscoveredAgentMemoryBinding, guardAgentMemoryTools } from './dsh/identity.js';
 
 export const name='zcode-memory';
 export const inject=['agents','systemPrompt','tools','llm'];
@@ -20,7 +20,9 @@ export const Config=z.object({
   enabled:z.boolean().default(false).volatile(),
   use:z.boolean().default(true),
   extractionEnabled:z.boolean().default(true),
-  proseMode:z.union(['enhanced-zh','zcode']).default('enhanced-zh'),
+  proseMode:z.union(['zcode','enhanced-zh']).default('zcode'),
+  agentProfileSources:z.object({userDirectory:z.string(),users:z.dict(z.object({file:z.string(),sha256:z.string()})),projects:z.dict(z.dict(z.object({file:z.string(),sha256:z.string()})))}).default({}),
+  legacyBindingPolicy:z.union(['source','keep']).default('source'),
   projectMemoryBindings:z.dict(z.object({projectDirectory:z.string(), workspaceIdentity:z.string()})).default({}),
   agentMemoryProfiles:z.dict(z.string()).default({}),
   customAgents:z.dict(z.union(['user','project','local'])).default({}),
@@ -112,14 +114,17 @@ export async function apply(ctx,config){
     // rc.5 stores delegated origin and direct creator in the immutable header.
     // Legacy ordinary forks can have parentSession but are *not* subagents.
     const parent=header.parentSession?states.get(header.parentSession):undefined;
-    const binding=resolveAgentMemoryBinding({agent,config});
-    const {key:agentKey,scope:customScope}=binding;
     const isChild=header.origin==='subagent';
     // Inherit the feature switch, not the parent's role eligibility. An ordinary
     // child gets no root library but may itself create a custom-memory child.
     const wanted=source!=='resume'&&parent&&!parent.closed?parent.featureEnabled:isEnabled();
     const workspaceRoot=header.cwd;
-    const enabled=wanted&&config.use!==false&&Boolean(workspaceRoot)&&localHost()&&(!isChild||Boolean(customScope));
+    const eligible=wanted&&config.use!==false&&Boolean(workspaceRoot)&&localHost();
+    const binding=eligible&&isChild&&(config.agentProfileSources?.users||config.agentProfileSources?.projects)
+      ?await resolveDiscoveredAgentMemoryBinding({agent,config,signal}) :resolveAgentMemoryBinding({agent,config});
+    if(disposed)return;signal?.throwIfAborted();
+    const {key:agentKey,scope:customScope}=binding;
+    const enabled=eligible&&(!isChild||Boolean(customScope));
     const lifecycle=new AbortController();
     const initSignal=signal?AbortSignal.any([signal,lifecycle.signal]):lifecycle.signal;
     const state={agent,enabled,featureEnabled:wanted,closed:false,lifecycle,workspaceRoot,customScope,isChild,readState:new Map(),disposers:[],pendingIndex:null,indexSeq:null,refresh:null,extractionEnabled:config.extractionEnabled!==false};

@@ -1,0 +1,8 @@
+# One invocation only. Do not rewrite a saved profile or replace its runner,
+# model, sandbox, approvals, tool set, permission service or stored settings.
+# A one-shot benchmark is not a second scheduler for the user's SDK home.
+- id: schedule
+  disabled: true
+- insert:
+    - id: zcode-memory-stdio-companion
+      name: './sdk-host.mjs'

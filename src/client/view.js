@@ -4,12 +4,13 @@
 // - the textless upstream Switch carries a visually hidden state label because DSH
 //   settings can be loading/failed/read-only and must never masquerade as "off";
 // - settings/catalog errors render in place (upstream Alert), with an explicit retry;
-// - files open an in-page read-only Markdown preview because DSH has no external editor.
+// - files have a read-only preview; trusted Desktop can also use native Markdown associations.
 // Icons are Lucide (ISC) path data, inlined to avoid a runtime dependency.
 import { createElement as h, Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { MemoryModel, viewerMode, filterFiles, formatMemoryUpdatedAt,
   SETTINGS_NOTICE, PROVIDER_NOTICE, REMOTE_NOTICE } from './model.js';
 import { MarkdownPreview } from './markdown.js';
+import { NoteEditorAction, editorCopy } from './editor-view.js';
 import { styles } from './styles.js';
 
 function svg(children, size = 16) {
@@ -102,20 +103,21 @@ function FileList({ model, state, files, now }) {
   return h('div', { className: 'zmem-file-list', 'aria-label': '记忆文件' }, rows);
 }
 
-function PreviewPane({ state }) {
+function PreviewPane({ state, editors, editorT, onRefresh }) {
   return h('section', { className: 'zmem-preview', 'aria-label': '记忆文件只读预览' },
     h('header', { className: 'zmem-preview-head' },
       h('span', { className: 'zmem-preview-icon', 'aria-hidden': 'true' }, h(IconFile)),
       h('strong', { className: 'zmem-preview-name' }, state.fileName ?? ''),
       h('span', { className: 'zmem-preview-badge' }, '只读')),
+    state.settings.enabled && state.settings.local && state.previewStatus==='ready' && state.preview && editors ? h(NoteEditorAction,{key:JSON.stringify([state.workspaceId,state.fileName,state.preview.updatedAt]),id:state.workspaceId,name:state.fileName,preview:state.preview,editors,onRefresh,t:editorT}):null,
     h('div', { className: 'zmem-preview-body', 'aria-busy': state.previewStatus === 'loading' },
       state.previewStatus === 'loading' ? h('p', { className: 'zmem-preview-state' }, '正在加载文件…')
-        : state.previewStatus === 'error' ? h('p', { className: 'zmem-preview-state zmem-preview-error', role: 'alert' }, state.previewError)
+        : state.previewStatus === 'error' ? h('p', { className: 'zmem-preview-state zmem-preview-error', role: 'alert' }, state.previewError, onRefresh?h('button',{type:'button',className:'zmem-link-btn',onClick:()=>void onRefresh()},editorT?editorT('editorRefresh'):editorCopy[currentLang()].editorRefresh):null)
         : state.previewStatus === 'ready' && state.preview ? h(MarkdownPreview, { content: state.preview.content })
         : h('p', { className: 'zmem-preview-state' }, '选择一个记忆文件以查看内容。')));
 }
 
-export function MemoryPage({ api }) {
+export function MemoryPage({ api, editorT }) {
   const [model] = useState(() => new MemoryModel(api));
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot, model.getSnapshot);
   // ZCode 每 60s 重算一次相对时间；指针只驱动显示，不触发任何请求。
@@ -125,11 +127,11 @@ export function MemoryPage({ api }) {
     const interval = setInterval(() => setNow(Date.now()), 60_000);
     return () => { clearInterval(interval); model.dispose(); };
   }, [model]);
-  return h(MemoryView, { model, state, now });
+  return h(MemoryView, { model, state, now, editorT });
 }
 
 /** Separate pure view allows DOM checks without any DSH or network dependency. */
-export function MemoryView({ model, state, now }) {
+export function MemoryView({ model, state, now, editorT }) {
   const currentTime = typeof now === 'number' ? now : Date.now();
   const rawMode = viewerMode(state);
   // ZCode 只在“加载中且还没有任何目录”时替换整个 viewer；刷新期间保留现有列表。
@@ -186,7 +188,7 @@ export function MemoryView({ model, state, now }) {
               }, h('span', { className: refreshing ? 'zmem-spin' : undefined },
                 refreshing ? h(IconSpinner) : h(IconRefresh)))),
             h(FileList, { model, state, files: visibleFiles, now: currentTime })),
-      state.fileName ? h(PreviewPane, { state }) : null);
+      state.fileName ? h(PreviewPane, { state, editors:model.api?.editors, editorT, onRefresh:()=>model.refresh() }) : null);
   }
 
   return h('div', { className: 'zmem', 'data-zcode-memory': true },
@@ -217,6 +219,6 @@ export function MemoryView({ model, state, now }) {
     viewer);
 }
 
-export function MemoryConfig({ view, api }) {
-  return view === 'summary' ? 'ZCode 风格的工作区记忆：默认关闭、按会话生效、本地文件只读浏览。' : h(MemoryPage, { api });
+export function MemoryConfig({ view, api, editorT }) {
+  return view === 'summary' ? 'ZCode 风格的工作区记忆：默认关闭、按会话生效、本地文件只读浏览。' : h(MemoryPage, { api, editorT });
 }

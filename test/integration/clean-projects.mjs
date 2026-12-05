@@ -93,9 +93,9 @@ test('the real provider retains tool results but the ZCode extraction window cou
   }finally{await h.close();}
 });
 
-for(const [mode,count] of [['zcode',0],['enhanced-zh',1]])test(`Chinese prose mode ${mode}: only the configured eligibility gate differs`,async()=>{
+for(const [mode,count] of [[undefined,0],['zcode',0],['enhanced-zh',1]])test(`Chinese prose mode ${mode}: only the configured eligibility gate differs`,async()=>{
   const h=await createHarness();try{
-    const {controller}=await h.memory({enabled:true,proseMode:mode});const agent=await h.agent();
+    const {controller}=await h.memory({enabled:true,...(mode?{proseMode:mode}:{})});const agent=await h.agent();
     await turn(h,agent,'我画草图时喜欢先标注尺寸。');await controller.drain();
     assert.equal(h.model.requests.filter(r=>!isAgentLoopRequest(r)).length,count);
     await turn(h,agent,'I prefer labeled sketches.');await controller.drain();

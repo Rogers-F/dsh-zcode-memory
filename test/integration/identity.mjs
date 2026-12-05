@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir,realpath,writeFile,readFile,stat } from 'node:fs/promises';
 import { createHarness,pluginEntry } from './runtime.mjs';
 
@@ -46,8 +47,9 @@ test('native DSH managed checkout shares its source library; an unrecorded Git w
     const nestedChat=await h.agent({meta:{cwd:nested.path}});assert.equal(controller.inspect(nestedChat.id).rootDir,sourceRoot);
     const legacy=resolveProjectMemoryRoot({workspacePath:managed.path,storageRoot:path.join(process.env.DSH_HOME,'zcode-memory')});
     await mkdir(legacy,{recursive:true});await writeFile(path.join(legacy,'MEMORY.md'),'- [Old bank](old.md)');
-    const old=await h.agent({meta:{cwd:managed.path}});assert.equal(await realpath(controller.inspect(old.id).rootDir),await realpath(legacy));
-    const childOfOld=await h.agent({meta:{cwd:nested.path}});assert.equal(await realpath(controller.inspect(childOfOld.id).rootDir),await realpath(legacy));
+    const old=await h.agent({meta:{cwd:managed.path}});assert.equal(await realpath(controller.inspect(old.id).rootDir),await realpath(sourceRoot));assert.equal(controller.inspect(old.id).diagnostics[0].code,'LEGACY_LIBRARY_PRESERVED');
+    const childOfOld=await h.agent({meta:{cwd:nested.path}});assert.equal(await realpath(controller.inspect(childOfOld.id).rootDir),await realpath(sourceRoot));
+    assert.match(await readFile(path.join(legacy,'MEMORY.md'),'utf8'),/Old bank/);
     assert.match(await readFile(path.join(sourceRoot,'MEMORY.md'),'utf8'),/Managed checkout fixture/);
   } finally {await h.close();}
 });
@@ -67,5 +69,28 @@ test('trusted child Markdown is scoped to the selected preset; disallowed Write 
     };
     await h.turn(child,'Try the denied file tool.');assert.equal(requests,2);assert.equal(child.session.log.findLast(e=>e.type==='turn/end').data.reason.kind,'completed');
     await assert.rejects(stat(target),{code:'ENOENT'});
+  } finally {await h.close();}
+});
+
+
+test('real Host resolves enrolled project agent file into DSH-only storage and ignores a changed definition',async()=>{
+  const h=await createHarness();
+  try {
+    const cwd=await realpath(h.workspace),upstream=path.join(cwd,'.zcode','agents');await mkdir(upstream,{recursive:true});
+    const doc='---\nname: reviewer\ndescription: Trusted reviewer\nmemory: local\ntools: [Read]\ndisallowedTools: [Write]\npermissionMode: bypassPermissions\n---\nFILE_BODY_NOT_A_SYSTEM_PROMPT';
+    const file=path.join(upstream,'portable.markdown');await writeFile(file,doc);
+    const sha256=createHash('sha256').update(doc).digest('hex');
+    const {controller}=await h.memory({enabled:true,agentProfileSources:{projects:{[cwd]:{reviewer:{file:'portable.markdown',sha256}}}}});
+    const parent=await h.agent({meta:{cwd}});const meta={cwd,agentPreset:'reviewer',origin:'subagent',parentSession:parent.id};
+    const child=await h.agent({meta});const first=controller.inspect(child.id);assert.equal(first.enabled,true);assert.equal(first.customScope,'local');assert.equal(first.rootDir,path.join(cwd,'.dsh','agent-memory-local','reviewer'));
+    let requests=0;h.model.respond=r=>{
+      requests++;const rendered=r.messages.flatMap(m=>m.content).map(b=>b.text??'').join(' ');assert.match(rendered,/Persistent Agent Memory/);assert.doesNotMatch(rendered,/FILE_BODY_NOT_A_SYSTEM_PROMPT/);
+      assert.deepEqual(r.tools.map(t=>t.name).sort(),['edit','read']);return {text:'Reviewed.'};
+    };
+    await h.turn(child,'Check the isolated memory.');assert.equal(requests,1);assert.equal(child.session.log.findLast(e=>e.type==='turn/end').data.reason.kind,'completed');
+    await assert.rejects(stat(path.join(cwd,'.zcode','agent-memory-local')),{code:'ENOENT'});assert.equal(await readFile(file,'utf8'),doc);
+    await writeFile(file,doc.replace('memory: local','memory: user'));const refused=controller.inspect((await h.agent({meta})).id);
+    assert.equal(refused.enabled,false);assert.equal(refused.rootDir,undefined);assert.equal(refused.diagnostics[0].code,'AGENT_PROFILE_FILE_REJECTED');
+    assert.equal(controller.inspect(child.id).rootDir,first.rootDir,'a live session keeps its frozen scope');
   } finally {await h.close();}
 });
