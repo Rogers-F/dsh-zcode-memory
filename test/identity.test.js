@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import { realpath,mkdtemp,mkdir,writeFile,readFile,rm,symlink,link } from 'node:fs/promises';
+import { realpath,mkdtemp,mkdir,writeFile,readFile,rm,symlink,link,unlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { resolveProjectMemoryBinding,resolveAgentMemoryBinding,resolveDiscoveredAgentMemoryBinding,guardAgentMemoryTools } from '../src/dsh/identity.js';
 import { resolveProjectMemoryRoot } from '../src/storage.js';
@@ -124,4 +124,63 @@ test('nested/redirected files, hardlinks, memory indexes, special names and over
 test('trusted files do not switch existing explicit stores or lift an existing tool restriction',async t=>{
   const x=await trustedFileFixture(t),settings={...x.config,customAgents:{reviewer:'project'},agentMemoryProfiles:{reviewer:docFor('local').replace('[Write]','[Edit]')}};
   const selected=await x.run(childIn(x.owner),settings);assert.equal(selected.scope,'project');assert.deepEqual(selected.deniedTools,['edit','write']);assert.ok(selected.diagnostics.some(x=>x.code==='AGENT_SCOPE_CONFLICT'));
+});
+
+
+const discovery=(x,projectScopes=['local','project'],userScopes=['user','project','local'])=>({agentDirectoryDiscovery:{
+  user:{directory:x.userDirectory,scopes:userScopes},projects:{[x.owner]:projectScopes}
+}});
+
+test('directory enrollment: exact cwd, names in frontmatter, project wins, scope ceilings, and other agent documents are inert',async t=>{
+  const x=await trustedFileFixture(t);const c=discovery(x), select=(cwd=x.owner,preset='reviewer',cfg=c)=>x.run(childIn(cwd,preset),cfg);
+  await writeFile(path.join(x.projectDirectory,'developer-guide.md'),'# A guide, not an agent');
+  await writeFile(path.join(x.projectDirectory,'empty-doc.md'),'');
+  await writeFile(path.join(x.projectDirectory,'unrelated.md'),x.project.replace('name: reviewer','name: another').replace('memory: local','memory: invalid').replace('[Write]','[42]'));
+  let b=await select();assert.equal(b.profileSource,'project-directory');assert.equal(b.scope,'local');assert.deepEqual(b.deniedTools,['write']);assert.deepEqual(b.allowedTools,['read','write','edit']);assert.equal(b.permissionMode,undefined);
+  assert.equal((await select(x.copy)).scope,'user','a global user-file directory only participates with explicit user-scope enrollment');
+  assert.equal((await select(x.owner,'missing')).scope,undefined);
+  assert.equal((await select(x.owner,'reviewer',{})).scope,undefined);
+  assert.equal((await select(x.owner,'reviewer',{agentDirectoryDiscovery:{user:{scopes:[]},projects:{}}})).scope,undefined);
+  assert.equal((await select(x.owner,'reviewer',{agentDirectoryDiscovery:{projects:{[path.dirname(x.owner)]:['local']}}})).scope,undefined,'grant to ancestor cwd is not a grant to the selected cwd');
+  assert.equal((await x.run(agent(x.owner,{agentPreset:'reviewer'}),c)).scope,undefined,'root session cannot become child via a file');
+  for(const scopes of [[],['project'],['user']]){b=await select(x.owner,'reviewer',discovery(x,scopes));assert.equal(b.scope,undefined);assert.equal(b.diagnostics[0].code,'AGENT_PROFILE_FILE_REJECTED');}
+  const none=await select(x.copy,'reviewer',{agentDirectoryDiscovery:{user:{directory:x.userDirectory,scopes:['project']}}});assert.equal(none.scope,undefined);
+});
+
+test('a first absent project selector can use an authorized project/local user declaration, but not a user-wide bank',async t=>{
+  const x=await trustedFileFixture(t);await unlink(path.join(x.projectDirectory,x.pf));
+  const c=discovery(x,['local','project','user']);let b=await x.run(childIn(x.owner),c);assert.equal(b.scope,undefined);
+  await writeFile(path.join(x.userDirectory,x.uf),docFor('project'));b=await x.run(childIn(x.owner),c);assert.equal(b.scope,'project');assert.equal(b.profileSource,'user-directory');
+  await writeFile(path.join(x.projectDirectory,x.pf),docFor('local').replace('memory: local','memory: undefined-scope'));b=await x.run(childIn(x.owner),c);assert.equal(b.scope,undefined);assert.equal(b.diagnostics[0].code,'AGENT_PROFILE_FILE_REJECTED');
+  await writeFile(path.join(x.projectDirectory,x.pf),docFor('local').replace('memory: local\n',''));b=await x.run(childIn(x.owner),c);assert.equal(b.scope,undefined,'selected project definition without memory revokes it');
+  await writeFile(path.join(x.projectDirectory,x.pf),docFor('local'));assert.equal((await x.run(childIn(x.owner),c)).scope,'local');
+  await writeFile(path.join(x.projectDirectory,'duplicate.MD'),docFor('project'));assert.equal((await x.run(childIn(x.owner),c)).scope,undefined,'same-name same-tier entries conflict');
+});
+
+test('directory trust cannot replace an expired explicit pin, move an existing scope, or widen explicit tools',async t=>{
+  const x=await trustedFileFixture(t);const c={...x.config,...discovery(x),customAgents:{reviewer:'project'},agentMemoryProfiles:{reviewer:docFor('local').replace('[Write]','[Edit]')}};
+  const b=await x.run(childIn(x.owner),c);assert.equal(b.scope,'project');assert.equal(b.profileSource,'project-file');assert.deepEqual(b.deniedTools,['edit','write']);
+  await writeFile(path.join(x.projectDirectory,x.pf),x.project.replace('memory: local','memory: project'));const changed=await x.run(childIn(x.owner),c);assert.equal(changed.scope,undefined);assert.deepEqual([...changed.deniedTools].sort(),['edit','write'],'expired pin must keep both previously verified file and current explicit restrictions');
+  const noPin={...c,agentProfileSources:{}};const renewed=await x.run(childIn(x.owner),noPin);assert.equal(renewed.scope,'project');assert.deepEqual(renewed.deniedTools,['edit','write']);
+});
+
+test('untrusted targets and exhausted directory budgets disable the selected bank; cancellation stays observable',async t=>{
+  const x=await trustedFileFixture(t);const c=discovery(x);const target=path.join(x.projectDirectory,x.pf);await unlink(target);
+  await symlink(path.join(x.userDirectory,x.uf),target);assert.equal((await x.run(childIn(x.owner),c)).scope,undefined);
+  await unlink(target);await link(path.join(x.userDirectory,x.uf),target);assert.equal((await x.run(childIn(x.owner),c)).scope,undefined);
+  await unlink(target);await writeFile(target,docFor('local')+'x'.repeat(65536));assert.equal((await x.run(childIn(x.owner),c)).scope,undefined);
+  assert.deepEqual(await readFile(path.join(x.userDirectory,x.uf),'utf8'),x.user);
+  await writeFile(target,docFor('local'));await Promise.all(Array.from({length:33},(_,i)=>writeFile(path.join(x.projectDirectory,`extra-${i}.md`),'a'.repeat(65536))));
+  const overflow=await x.run(childIn(x.owner),c);assert.equal(overflow.scope,undefined);assert.match(overflow.diagnostics[0].message,/budget/);
+  await assert.rejects(x.run(childIn(x.owner),c,AbortSignal.abort()),{name:'AbortError'});
+});
+
+
+test('live directory discovery rejects a deleted project override and retains restrictions from explicit and observed sources',async t=>{
+  const x=await trustedFileFixture(t);const p=path.join(x.projectDirectory,x.pf),u=path.join(x.userDirectory,x.uf);
+  await writeFile(u,docFor('project').replace('disallowedTools: [Write]','disallowedTools: [Edit]'));
+  const c=discovery(x),a=childIn(x.owner);let b=await x.run(a,c);assert.deepEqual([...b.deniedTools].sort(),['edit','write']);assert.equal(b.scope,'local');
+  await writeFile(p,docFor('local').replace('memory: local','memory: user').replace('disallowedTools: [Write]','disallowedTools: []'));b=await x.run(a,c);assert.equal(b.scope,undefined);assert.deepEqual([...b.deniedTools].sort(),['edit','write']);
+  await unlink(p);b=await x.run(a,c);assert.equal(b.scope,undefined);assert.deepEqual([...b.deniedTools].sort(),['edit','write']);assert.match(b.diagnostics[0].message,/missing/);
+  const restored=docFor('local').replace('memory: local','memory: project');await writeFile(p,restored);assert.equal((await x.run(a,c)).scope,'project','approved safe update reloads without restarting or repinning');
 });

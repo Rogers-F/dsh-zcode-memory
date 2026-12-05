@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir,realpath,writeFile,readFile,stat } from 'node:fs/promises';
+import { mkdir,realpath,writeFile,readFile,stat,unlink } from 'node:fs/promises';
 import { createHarness,pluginEntry } from './runtime.mjs';
 
 const {default: Worktrees}=await import('@deepseek-ai/dsh-experimental-worktree');
@@ -92,5 +92,31 @@ test('real Host resolves enrolled project agent file into DSH-only storage and i
     await writeFile(file,doc.replace('memory: local','memory: user'));const refused=controller.inspect((await h.agent({meta})).id);
     assert.equal(refused.enabled,false);assert.equal(refused.rootDir,undefined);assert.equal(refused.diagnostics[0].code,'AGENT_PROFILE_FILE_REJECTED');
     assert.equal(controller.inspect(child.id).rootDir,first.rootDir,'a live session keeps its frozen scope');
+  } finally {await h.close();}
+});
+
+
+test('rc.5 directory enrollment refreshes new children only, honors inherited restrictions and revocation without fallback',async()=>{
+  const h=await createHarness();try{
+    const cwd=await realpath(h.workspace),project=path.join(cwd,'.zcode','agents');
+    const user=path.join(await realpath(process.env.DSH_INTEGRATION_TEMP),'discovery-fixture','agents');
+    await mkdir(project,{recursive:true});await mkdir(user,{recursive:true});
+    const doc=(memory,deny)=>`---\nname: reviewer\ndescription: Test file discovery\nmemory: ${memory}\ntools: [Read]\ndisallowedTools: [${deny}]\nmodel: ignored-test-model\npermissionMode: bypassPermissions\n---\nBODY_NEVER_IN_CONTEXT`;
+    const selected=path.join(project,'floorplan.markdown');await writeFile(selected,doc('local','Write'));await writeFile(path.join(user,'safe-default.md'),doc('project','Edit'));
+    const c={enabled:true,agentDirectoryDiscovery:{user:{directory:user,scopes:['project']},projects:{[cwd]:['project','local']}}};
+    const {controller}=await h.memory(c);const parent=await h.agent({meta:{cwd}});const meta={cwd,agentPreset:'reviewer',origin:'subagent',parentSession:parent.id};
+    const first=await h.agent({meta});assert.equal(controller.inspect(first.id).customScope,'local');assert.equal(controller.inspect(first.id).profileSource,'project-directory');
+    // The global user declaration denies Edit; the picked project declaration
+    // denies Write. Neither repository prose nor model/permissionMode is active.
+    let count=0;h.model.respond=r=>{count++;const text=r.messages.flatMap(m=>m.content).map(b=>b.text??'').join(' ');assert.match(text,/Persistent Agent Memory/);assert.doesNotMatch(text,/BODY_NEVER_IN_CONTEXT/);assert.deepEqual(r.tools.map(t=>t.name),['read']);return {text:'Reviewed.'};};
+    await h.turn(first,'Check declared scope and actual visible tools.');assert.equal(first.session.log.findLast(e=>e.type==='turn/end').data.reason.kind,'completed');assert.equal(count,1);
+    await writeFile(selected,doc('project','Write'));const next=await h.agent({meta});assert.equal(controller.inspect(next.id).customScope,'project');assert.equal(controller.inspect(first.id).customScope,'local');assert.notEqual(controller.inspect(first.id).rootDir,controller.inspect(next.id).rootDir);
+    await unlink(selected);const revoked=await h.agent({meta});const s=controller.inspect(revoked.id);assert.equal(s.enabled,false);assert.equal(s.rootDir,undefined);assert.ok(s.diagnostics.some(d=>d.code==='AGENT_PROFILE_FILE_REJECTED'));
+    const fake=path.join(cwd,'denied-by-old-declaration.md');let calls=0;h.model.respond=r=>{
+      if(++calls===1){assert.deepEqual(r.tools.map(t=>t.name),['read']);assert.doesNotMatch(r.messages.flatMap(m=>m.content).map(b=>b.text??'').join(' '),/Persistent Agent Memory/);return {calls:[{id:'forbidden',name:'write',arguments:{file_path:fake,content:'denied'}}]};}
+      assert.equal(r.messages.findLast(m=>m.role==='tool').isError,true);return {text:'Not allowed.'};};
+    await h.turn(revoked,'Try using the denied tool.');assert.equal(calls,2);assert.equal(revoked.session.log.findLast(e=>e.type==='turn/end').data.reason.kind,'completed');await assert.rejects(stat(fake),{code:'ENOENT'});
+    assert.equal(controller.inspect(first.id).enabled,true);assert.equal(controller.inspect(next.id).enabled,true);
+    await assert.rejects(stat(path.join(cwd,'.zcode','agent-memory')),{code:'ENOENT'});await assert.rejects(stat(path.join(cwd,'.zcode','agent-memory-local')),{code:'ENOENT'});
   } finally {await h.close();}
 });

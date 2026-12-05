@@ -18,17 +18,25 @@ const inside = (p, parent) => { const r = path.relative(key(parent), key(p)); re
 const abs = value => typeof value === 'string' && path.isAbsolute(value) && !value.includes('\0');
 const toolAliases = new Map([['read',['read']],['write',['write']],['edit',['edit']],['glob',['glob']],['grep',['grep']],['bash',['bash','pwsh']],['agent',['subagent','subagent_fork']]]);
 
-// Parse *only* explicitly operator-supplied inline Markdown and only its memory
-// contract. Never follow a file path/URL or act on its prose, model, or permissions.
+// Parse only the memory declaration from explicitly enrolled Markdown. Never
+// follow references or act on prose, model choices, or permissionMode.
 // Tool-specific rules (e.g. Bash(rm ...)) are not DSH predicates: reject the
 // binding rather than quietly dropping such a prohibition.
-function parseDefinition(text) {
-  if (typeof text !== 'string' || Buffer.byteLength(text) > 64 * 1024) throw new Error('Expected a trusted inline Markdown agent definition of at most 64 KiB');
+function parseDefinition(text, selector, namedFile = false) {
+  if (typeof text !== 'string' || Buffer.byteLength(text) > PROFILE_BYTES) throw new Error('Expected a trusted inline Markdown agent definition of at most 64 KiB');
   const front = /^\uFEFF?---[^\S\r\n]*\r?\n([\s\S]*?)\r?\n---[^\S\r\n]*(?:\r?\n|$)/u.exec(text);
-  if (!front) throw new Error('Missing Markdown frontmatter');
+  if (!front) {
+    // Ordinary documentation in an authorized directory is not a definition.
+    if(selector!==undefined && !namedFile && !/^\uFEFF?---(?:\s|$)/u.test(text))return null;
+    throw new Error('Missing Markdown frontmatter');
+  }
   const doc = parseDocument(front[1], { schema:'core', uniqueKeys:true });
   if (doc.errors.length || doc.warnings.length) throw new Error('Invalid or unsupported YAML frontmatter');
   const values = doc.toJS({ maxAliasCount:0 });
+  // Other agents do not participate in this child's memory contract. Ignore
+  // their scope, unsupported tools, missing description, and inert body.
+  if(selector!==undefined && typeof values?.name==='string' && values.name.trim()!==selector)return null;
+  if(selector!==undefined && !namedFile && values?.name===undefined)return null;
   if (!values || typeof values.name !== 'string' || !values.name.trim() || typeof values.description !== 'string' || !values.description.trim()) throw new Error('Agent frontmatter requires a name and description');
   if (own(values,'memory') && !SCOPES.has(values.memory)) throw new Error('Agent memory must be user, project or local');
   function namesOf(list) {
@@ -56,10 +64,8 @@ export function resolveAgentMemoryBinding({ agent, config = {} }) {
   try {
     const parsed=profileKeys.map(n=>parseDefinition(profiles[n]));
     const selected=parsed[0];
-    const denials=[...new Set(parsed.flatMap(p=>p.deniedTools))];
-    const lists=parsed.map(p=>p.allowedTools).filter(a=>a!==undefined);
-    const allowed=lists.length ? lists[0].filter(tool=>lists.every(l=>l.includes(tool))) : undefined;
-    return { key:selector, scope:direct ?? selected?.scope, deniedTools:denials, allowedTools:allowed,
+    const limits=parsed.reduce(withRestrictions,{deniedTools:[]});
+    return { key:selector, scope:direct ?? selected?.scope, ...limits,
       diagnostics: direct && selected?.scope && (direct !== selected.scope || selector!==profileKeys[0]) ? [diagnostic('AGENT_SCOPE_CONFLICT','The existing explicit DSH custom-agent memory binding was retained; the imported binding differs.')] : [] };
   } catch (err) {
     return { key:selector, scope:undefined, deniedTools:[], diagnostics:[diagnostic('INVALID_AGENT_MEMORY_PROFILE', `Skipped agent memory: ${err.message}`)] };
@@ -73,78 +79,150 @@ function sameProfileFile(a,b) {
     a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
 }
 
-// The *trusted Host configuration*, not the checkout or the model, selects a
-// basename and fingerprints its exact bytes. No directory-wide content scan,
-// recursive search, personal HOME default, URL, legacy migration or symlink.
-async function readPinnedAgentFile(directory, grant, signal) {
+// Shared fd-bound file read. A pin and a directory grant differ only in which
+// file(s) may be read; neither may follow an alias, import prose, or race a swap.
+const PROFILE_COUNT=256, PROFILE_TOTAL_BYTES=2*1024*1024;
+const limitError=()=>Object.assign(new Error('Agent discovery exceeded its directory budget'),{code:'AGENT_SCAN_LIMIT'});
+const validBasename = file => typeof file==='string' && Buffer.byteLength(file)<=255 && /^[^./\\][^/\\]*\.(?:md|markdown)$/iu.test(file) &&
+  !/[\x00-\x1f\x7f<>:"|?*]/u.test(file) && !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(file) && !/^memory\.(md|markdown)$/iu.test(file);
+async function checkAgentDirectory(directory) {
+  if(!abs(directory)||path.basename(directory)!=='agents'||path.normalize(directory)!==directory||await realpath(directory)!==directory)throw new Error('Expected a physical absolute agents directory');
+  const st=await lstat(directory,{bigint:true});if(!st.isDirectory())throw new Error('Expected a regular agents directory');return st;
+}
+async function readAgentBytes(directory,file,signal,budget) {
   signal?.throwIfAborted();
-  if (!abs(directory) || path.basename(directory) !== 'agents' || path.normalize(directory) !== directory)
-    throw new Error('Expected a physical absolute agents directory');
-  const file=grant?.file;
-  if (typeof file !== 'string' || Buffer.byteLength(file)>255 || !/^[^./\\][^/\\]*\.(?:md|markdown)$/iu.test(file) ||
-    /[\x00-\x1f\x7f<>:"|?*]/u.test(file) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(file) || /^memory\.(md|markdown)$/iu.test(file))
-    throw new Error('Expected a single regular agent Markdown basename, not a path or memory file');
-  if (typeof grant.sha256 !== 'string' || !/^[a-f\d]{64}$/iu.test(grant.sha256)) throw new Error('A pinned SHA-256 is required');
+  if(!validBasename(file))throw new Error('Invalid regular agent Markdown basename');
   const target=path.join(directory,file);
-  if (await realpath(directory) !== directory || !(await lstat(directory)).isDirectory()) throw new Error('Refusing an aliased agents directory');
-  if (await realpath(target) !== target) throw new Error('Refusing an aliased definition');
+  if(await realpath(target)!==target)throw new Error('Refusing an aliased definition');
   const before=await lstat(target,{bigint:true});
-  if (!before.isFile() || before.nlink!==1n || before.size<=0n || before.size>BigInt(PROFILE_BYTES))throw new Error('Expected a regular Markdown file with a single link and at most 64 KiB');
-  const handle=await open(target,constants.O_RDONLY | (constants.O_NOFOLLOW??0) | (constants.O_NONBLOCK??0));
+  if(!before.isFile()||before.nlink!==1n||(!budget && before.size<=0n)||before.size>BigInt(PROFILE_BYTES))throw new Error('Expected a regular Markdown file with one link and at most 64 KiB');
+  if(budget && (budget.remaining-=Number(before.size))<0)throw limitError();
+  const handle=await open(target,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
   try {
-    if (!sameProfileFile(before,await handle.stat({bigint:true})))throw new Error('The agent definition changed during open');
+    if(!sameProfileFile(before,await handle.stat({bigint:true})))throw new Error('The agent definition changed during open');
     const buffer=Buffer.alloc(Number(before.size));
-    let offset=0;
-    while (offset<buffer.length) {
-      signal?.throwIfAborted();
-      const {bytesRead}=await handle.read(buffer,offset,buffer.length-offset,offset);
-      if (!bytesRead)throw new Error('The agent definition changed while reading');
-      offset+=bytesRead;
+    for(let offset=0;offset<buffer.length;){
+      signal?.throwIfAborted();const {bytesRead}=await handle.read(buffer,offset,buffer.length-offset,offset);
+      if(!bytesRead)throw new Error('The agent definition changed while reading');offset+=bytesRead;
     }
-    if (!sameProfileFile(before,await handle.stat({bigint:true})) || !sameProfileFile(before,await lstat(target,{bigint:true})) || await realpath(target)!==target)
-      throw new Error('The agent definition changed while reading');
-    if (createHash('sha256').update(buffer).digest('hex')!==grant.sha256.toLowerCase())throw new Error('The agent definition does not match its approved SHA-256');
-    signal?.throwIfAborted();
-    return parseDefinition(new TextDecoder('utf-8',{fatal:true}).decode(buffer));
+    if(!sameProfileFile(before,await handle.stat({bigint:true}))||!sameProfileFile(before,await lstat(target,{bigint:true}))||await realpath(target)!==target)throw new Error('The agent definition changed while reading');
+    signal?.throwIfAborted();return buffer;
   } finally { await handle.close(); }
 }
+const utf8=bytes=>new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+async function readPinnedAgentFile(directory,grant,signal) {
+  if(typeof grant?.sha256!=='string'||!/^[a-f\d]{64}$/iu.test(grant.sha256))throw new Error('A pinned SHA-256 is required');
+  await checkAgentDirectory(directory);const bytes=await readAgentBytes(directory,grant.file,signal);
+  if(createHash('sha256').update(bytes).digest('hex')!==grant.sha256.toLowerCase())throw new Error('The agent definition does not match its approved SHA-256');
+  return parseDefinition(utf8(bytes));
+}
 
-// ZCode loads direct files in user <storageRoot>/agents and <workspace>/.zcode/agents,
-// then project declarations shadow same-name user declarations. DSH cannot equate a
-// registered workspace with permission to import profiles. Match only enrolled names
-// at materialization; leave unchanged the storage keys/rights of an existing binding.
+// Immutable session cwd is the lookup key; enrollment is never inherited from
+// an ancestor or another project. Keep case aliases/duplicate grants ambiguous.
+function projectGrant(projects,cwd){
+  const matches=Object.entries(projects??{}).filter(([directory])=>abs(directory)&&equal(directory,cwd));
+  if(matches.length>1)throw new Error('Ambiguous authorized workspace paths');
+  if(!matches.length)return undefined;
+  const [directory,value]=matches[0];if(path.normalize(directory)!==directory||directory!==cwd)throw new Error('Expected the exact physical workspace path');
+  return value;
+}
+async function discoverInDirectory(directory,scopes,selector,signal){
+  if(!Array.isArray(scopes)||!scopes.length||scopes.some(s=>!SCOPES.has(s)))throw new Error('No authorized agent memory scopes for this directory');
+  const before=await checkAgentDirectory(directory),dir=await opendir(directory);
+  let count=0,found=null;const budget={remaining:PROFILE_TOTAL_BYTES};
+  for await(const entry of dir){
+    signal?.throwIfAborted();if(++count>PROFILE_COUNT)throw limitError();
+    if(entry.isDirectory()||!validBasename(entry.name))continue;
+    const namedFile=path.parse(entry.name).name===selector;
+    // An unreadable Markdown candidate can declare any name (the filename is
+    // not necessarily the name). Fail closed rather than fall through to a
+    // broader bank based on an incomplete scan. Non-profile docs are ignored.
+    const bytes=await readAgentBytes(directory,entry.name,signal,budget);
+    const definition=parseDefinition(utf8(bytes),selector,namedFile);
+    if(!definition)continue;
+    if(found)throw new Error('Multiple definitions declare the selected agent in the same authorized directory');
+    found=definition;
+  }
+  const after=await checkAgentDirectory(directory);
+  if(before.dev!==after.dev||before.ino!==after.ino||before.ctimeNs!==after.ctimeNs||before.mtimeNs!==after.mtimeNs)throw new Error('Agent directory changed during discovery');
+  signal?.throwIfAborted();return found;
+}
+function withRestrictions(base,definition) {
+  if(!definition)return base;
+  const limits=[base.allowedTools,definition.allowedTools].filter(a=>a!==undefined);
+  return {...base,deniedTools:[...new Set([...base.deniedTools,...definition.deniedTools])],
+    allowedTools:limits.length?limits[0].filter(x=>limits.every(a=>a.includes(x))):undefined};
+}
+function chooseBinding(base,definition,selector,profileSource){
+  return {...base,key:base.key??selector,scope:base.scope??definition.scope,profileSource,
+    diagnostics:base.scope && definition.scope && base.scope!==definition.scope
+      ? [...base.diagnostics,diagnostic('AGENT_SCOPE_CONFLICT','The existing explicit DSH memory scope was retained instead of changing the note directory.')]:base.diagnostics};
+}
+// A live plugin generation knows that a project override once existed. A deletion
+// must not silently unmask a broader fallback. No payload, paths into other banks,
+// credentials or persisted state. Replacing the Host config releases this memory.
+const projectSelections=new WeakMap();
+function projectHistory(config,cwd) {
+  let projects=projectSelections.get(config);if(!projects)projectSelections.set(config,projects=new Map());
+  let known=projects.get(cwd);if(!known)projects.set(cwd,known=new Map());return known;
+}
 export async function resolveDiscoveredAgentMemoryBinding({agent,config={},signal}) {
-  signal?.throwIfAborted();
-  const previous=resolveAgentMemoryBinding({agent,config});
-  const {origin,agentPreset,cwd}=agent.session.header;
-  const sources=config.agentProfileSources;
-  if (origin!=='subagent' || typeof agentPreset!=='string' || !agentPreset || !sources || !abs(cwd))return previous;
-  const matches=Object.entries(sources.projects??{}).filter(([dir])=>abs(dir)&&equal(dir,cwd));
-  const deniedBinding = message => ({key:previous.key??agentPreset,scope:undefined,deniedTools:[],diagnostics:[...previous.diagnostics,diagnostic('AGENT_PROFILE_FILE_REJECTED',message)]});
-  if(matches.length>1)return deniedBinding('Ambiguous authorized workspace paths; no file-based memory was activated.');
-  const project=matches[0]?.[1];
-  const fromProject=own(project,agentPreset);
-  if(!fromProject&&!own(sources.users,agentPreset))return previous;
-  if(previous.key && !previous.scope)return previous; // Existing disabled/invalid explicit profile must not be revived.
-  const grant=fromProject?project[agentPreset]:sources.users[agentPreset];
-  const directory=fromProject?path.join(cwd,'.zcode','agents'):sources.userDirectory;
-  try {
-    const definition=await readPinnedAgentFile(directory,grant,signal);
-    signal?.throwIfAborted();
-    if (definition.name!==agentPreset)throw new Error('Agent frontmatter name must match the enrolled preset');
-    const scope=previous.scope??definition.scope;
-    const lists=[previous.allowedTools,definition.allowedTools].filter(a=>a!==undefined);
-    const allowedTools=lists.length?lists[0].filter(n=>lists.every(a=>a.includes(n))):undefined;
-    return {key:previous.key??agentPreset,scope,profileSource:fromProject?'project-file':'user-file',
-      deniedTools:[...new Set([...previous.deniedTools,...definition.deniedTools])],allowedTools,
-      diagnostics:previous.scope && definition.scope && previous.scope!==definition.scope
-        ? [...previous.diagnostics,diagnostic('AGENT_SCOPE_CONFLICT','The existing explicit DSH memory scope was retained instead of changing the note directory.')]:previous.diagnostics};
-  } catch (error) {
-    signal?.throwIfAborted();
-    // A changed or missing higher-priority file may have contained a deny rule.
-    // Do not silently load a lower-priority source (or its private notes) instead.
-    const detail=error.code==='ENOENT'?'The approved agent file or its directory is missing.':error.code?'Could not safely read the approved agent file.':error.message;
-    return deniedBinding(`Skipped file-based agent memory: ${detail}`);
+  signal?.throwIfAborted();const previous=resolveAgentMemoryBinding({agent,config});const {origin,agentPreset:selector,cwd}=agent.session.header;
+  if(origin!=='subagent'||typeof selector!=='string'||!selector||!abs(cwd)||previous.key&&!previous.scope)return previous;
+  const pins=config.agentProfileSources??{},grants=config.agentDirectoryDiscovery??{};
+  let protectedBinding=previous,known;
+  try{
+    const pinnedProject=projectGrant(pins.projects,cwd),projectPin=own(pinnedProject,selector),userPin=own(pins.users,selector);
+    // Pins are per-agent, independent approvals; directory discovery never
+    // substitutes a failed pin. Project sets the scope; both explicit denials hold.
+    if(projectPin||userPin){
+      known=projectHistory(config,projectPin?cwd:pins.userDirectory);
+      let definition,fileRestrictions={deniedTools:[]};
+      for(const [directory,grant] of [[pins.userDirectory,userPin?pins.users[selector]:null],[path.join(cwd,'.zcode','agents'),projectPin?pinnedProject[selector]:null]]){
+        if(!grant)continue;
+        definition=await readPinnedAgentFile(directory,grant,signal);
+        if(definition.name!==selector)throw new Error('Agent frontmatter name must match the enrolled preset');
+        fileRestrictions=withRestrictions(fileRestrictions,definition);
+        protectedBinding=withRestrictions(protectedBinding,definition);
+      }
+      // Pinned entries are already bounded by the explicit per-selector config.
+      known.set(selector,fileRestrictions);
+      return chooseBinding(protectedBinding,definition,selector,projectPin?'project-file':'user-file');
+    }
+    const project=projectGrant(grants.projects,cwd),user=grants.user,hasUser=!!(user?.directory&&user.scopes?.length);
+    // Schemastery materializes missing objects/arrays as {scopes: []}/{}.
+    if(project===undefined && !hasUser)return previous;
+    if(!/^[a-zA-Z0-9_-]+$/u.test(selector))throw new Error('Directory discovery requires an unambiguous DSH agent key');
+    known=project===undefined?null:projectHistory(config,cwd);
+    const fallback=hasUser?await discoverInDirectory(user.directory,user.scopes,selector,signal):null;
+    // Only restrictions, never an unapproved user bank, can accompany a project override.
+    protectedBinding=withRestrictions(protectedBinding,fallback);
+    if(known){
+      const higher=await discoverInDirectory(path.join(cwd,'.zcode','agents'),project,selector,signal);
+      if(higher){
+        protectedBinding=withRestrictions(protectedBinding,higher);
+        // Presence, even without memory, is an explicit project decision. Keep
+        // only its restriction facts (not Markdown) to protect the next Session.
+        if(!known.has(selector)&&known.size>=PROFILE_COUNT)throw limitError();
+        const current=withRestrictions({deniedTools:higher.deniedTools,allowedTools:higher.allowedTools},fallback);
+        if(!higher.scope||!project.includes(higher.scope)){
+          known.set(selector,withRestrictions(current,known.get(selector)));
+          throw new Error('Selected project agent has no authorized memory scope');
+        }
+        known.set(selector,current);
+        return chooseBinding(protectedBinding,higher,selector,'project-directory');
+      }
+      if(known.has(selector))throw new Error('Previously selected project definition is missing; not falling back to another bank');
+    }
+    if(!fallback)return previous;
+    if(!fallback.scope || !user.scopes.includes(fallback.scope))throw new Error('Selected user agent has no authorized memory scope');
+    // At cold start, deletion and first-time absence are indistinguishable. Never
+    // open the cross-project user bank solely because a higher definition is absent.
+    if(project!==undefined && (!project.includes(fallback.scope)||fallback.scope==='user'))throw new Error('No authorized project declaration permits fallback to this bank');
+    return chooseBinding(protectedBinding,fallback,selector,'user-directory');
+  }catch(error){
+    signal?.throwIfAborted();const detail=error.code==='ENOENT'?'The authorized file or directory is missing.':error.code==='AGENT_SCAN_LIMIT'?error.message:error.code?'Could not safely read the agent definition.':error.message;
+    return {...withRestrictions(protectedBinding,known?.get(selector)),key:previous.key??selector,scope:undefined,diagnostics:[...previous.diagnostics,diagnostic('AGENT_PROFILE_FILE_REJECTED',`Skipped file-based agent memory: ${detail}`)]};
   }
 }
 

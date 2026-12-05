@@ -21,6 +21,7 @@ export const Config=z.object({
   use:z.boolean().default(true),
   extractionEnabled:z.boolean().default(true),
   proseMode:z.union(['zcode','enhanced-zh']).default('zcode'),
+  agentDirectoryDiscovery:z.object({user:z.object({directory:z.string(),scopes:z.array(z.union(['user','project','local']))}),projects:z.dict(z.array(z.union(['user','project','local'])))}).default({}),
   agentProfileSources:z.object({userDirectory:z.string(),users:z.dict(z.object({file:z.string(),sha256:z.string()})),projects:z.dict(z.dict(z.object({file:z.string(),sha256:z.string()})))}).default({}),
   legacyBindingPolicy:z.union(['source','keep']).default('source'),
   projectMemoryBindings:z.dict(z.object({projectDirectory:z.string(), workspaceIdentity:z.string()})).default({}),
@@ -120,7 +121,7 @@ export async function apply(ctx,config){
     const wanted=source!=='resume'&&parent&&!parent.closed?parent.featureEnabled:isEnabled();
     const workspaceRoot=header.cwd;
     const eligible=wanted&&config.use!==false&&Boolean(workspaceRoot)&&localHost();
-    const binding=eligible&&isChild&&(config.agentProfileSources?.users||config.agentProfileSources?.projects)
+    const binding=eligible&&isChild
       ?await resolveDiscoveredAgentMemoryBinding({agent,config,signal}) :resolveAgentMemoryBinding({agent,config});
     if(disposed)return;signal?.throwIfAborted();
     const {key:agentKey,scope:customScope}=binding;
@@ -128,10 +129,16 @@ export async function apply(ctx,config){
     const lifecycle=new AbortController();
     const initSignal=signal?AbortSignal.any([signal,lifecycle.signal]):lifecycle.signal;
     const state={agent,enabled,featureEnabled:wanted,closed:false,lifecycle,workspaceRoot,customScope,isChild,readState:new Map(),disposers:[],pendingIndex:null,indexSeq:null,refresh:null,extractionEnabled:config.extractionEnabled!==false};
+    state.profileSource=binding.profileSource;
     state.diagnostics=[...binding.diagnostics];
     for(const diagnostic of state.diagnostics) report(new Error(diagnostic.message));
     states.set(agent.session.id,state);allStates.add(state);
     clearPriorIndex(agent);
+    // A rejected directory declaration cannot remove restrictions from an existing
+    // trusted agent binding simply by disabling its memory scope.
+    if(eligible && (isChild||customScope) && (binding.deniedTools.length||binding.allowedTools!==undefined)){
+      state.disposers.push(guardAgentMemoryTools(agent,binding.deniedTools,binding.allowedTools));
+    }
     if(!enabled)return;
     const rootDir=customScope?await canonicalizeWatchPath(resolvePersistentAgentMemoryRoot({agentName:agentKey,scope:customScope,storageRoot,workspaceRoot})):undefined;
     if(state.closed||disposed)return;
@@ -142,7 +149,6 @@ export async function apply(ctx,config){
     state.bindingSource=project.source;
     state.diagnostics.push(...project.diagnostics);
     for(const diagnostic of project.diagnostics)report(new Error(diagnostic.message));
-    if(customScope)state.disposers.push(guardAgentMemoryTools(agent,binding.deniedTools,binding.allowedTools));
     const storage=createMemoryStorage({storageRoot,workspacePath:project.workspacePath,workspaceIdentity:project.workspaceIdentity,sessionId:agent.session.id,...(rootDir?{rootDir}:{})});
     state.storage=storage;
     try{await storage.ensure({signal:initSignal});}catch(error){if(!state.closed)report(error);}
@@ -236,7 +242,7 @@ export async function apply(ctx,config){
     runMemoryPrompt:turnPolicy.runMemoryPrompt,
     drainSession:turnPolicy.drainSession,
     async drain(){await Promise.allSettled([...initializing]);await Promise.all([...deferred]);await Promise.all([...allStates].map(s=>s.engine?.drain()));},
-    inspect(sessionId){const s=states.get(sessionId);return s?{enabled:s.enabled,closed:s.closed,rootDir:s.storage?.rootDir,bindingSource:s.bindingSource,activity:memoryActivity(s.agent.session),diagnostics:s.diagnostics?.map(d=>({...d}))??[],customScope:s.customScope,cursor:s.engine?.getCursor(),pending:s.engine?.hasPendingWork()??false}:undefined;},
+    inspect(sessionId){const s=states.get(sessionId);return s?{enabled:s.enabled,closed:s.closed,rootDir:s.storage?.rootDir,bindingSource:s.bindingSource,profileSource:s.profileSource,activity:memoryActivity(s.agent.session),diagnostics:s.diagnostics?.map(d=>({...d}))??[],customScope:s.customScope,cursor:s.engine?.getCursor(),pending:s.engine?.hasPendingWork()??false}:undefined;},
     getSettings:()=>({enabled:isEnabled(),local:localHost(),sessionScoped:true,branch:'default-index'}),
     async setEnabled(enabled){
       if(typeof enabled!=='boolean')throw Object.assign(new Error('enabled must be boolean'),{code:'INVALID_SETTINGS'});
